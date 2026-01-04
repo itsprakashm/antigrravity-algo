@@ -1,0 +1,29 @@
+# System
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.env
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/build/
+frontend/dist/
+frontend/.env.local
+
+# Database & Logs
+*.db
+*.sqlite3
+instance/
+logs/
+*.log
+
+# IDEs
+.vscode/
+.idea/

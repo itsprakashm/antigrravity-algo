@@ -1,62 +1,93 @@
+# AlgoTrading System
 
-# AlgoTrading Production System
+A production-grade Algo Trading System for Angel One, featuring a Flask Backend and React Dashboard.
 
-## 1. Architecture
-- **Backend**: Python Flask (Port 5000).
-- **Database**: SQLite (`prod_trading.db`).
-- **Frontend**: React (Port 3000).
-- **Authentication**: Angel One SmartAPI with robust token caching.
+## 🚀 Features
+- **Live Strategy Engine**: Supertrend + RSI + Volume logic.
+- **Option Greeks & PCR**: Real-time integration for strike selection and filtering.
+- **Dashbaord**: Real-time signals, positions, and P&L monitoring.
+- **Backtesting**: Built-in engine to test strategies on historical data.
+- **Telegram Alerts**: Instant notifications for Entry, Exit, and Errors.
 
-## 2. Setup
+---
 
-### Backend
-1. Go to `prod_system/backend`.
-2. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-   (Note: `pandas_ta` was removed due to installation issues; indicators are calculated manually).
-3. Update `.env` or `config.py` with your Angel One credentials if not using environment variables.
-4. Run server:
-   ```bash
-   python app.py
-   ```
+## 🛠️ Prerequisites
+1. **Python 3.9+** Installed.
+2. **Node.js 16+** Installed.
+3. **Angel One Account** (API Key, Client ID, PIN, TOTP Key).
+4. **Telegram Bot** (Token & Chat ID).
 
-### Frontend
-1. Go to `prod_system/frontend`.
-2. Install dependencies (First time only):
-   ```bash
-   npm install
-   ```
-3. Start UI:
-   ```bash
-   npm start
-   ```
+---
 
-## 3. Features
-- **Modes**: Toggle between PAPER and LIVE modes in the UI/API.
-- **Backtesting**: Daily automated backtests with **Trade Parity** (same logic as live). report saved to DB.
-- **Risk Control**: 
-  - Max Trades Per Day Enforcement.
-  - Volatility Filter (ATR).
-  - Time-based entries (09:30 - 14:30) and exits (15:30).
-- **Execution Logic**: 
-  - **Safe Order Placement**: Verifies fills before recording entry price.
-  - **Dynamic Strike Selection**: Automatically picks ATM strikes from DB.
-- **Instrument Master**: 
-  - SQL-based high-performance lookup.
-  - One-click daily download via UI.
+## 📥 Installation
 
-## 4. API Endpoints
-- `GET /health`: Check connectivity and current mode.
-- `POST /login`: Authenticate with Angel One.
-- `POST /backtest`: Run historical tests.
-  - Body: `{"symbol": "NIFTY", "start_date": "2025-01-01", "end_date": "2025-01-07"}`
-- `POST /set-mode`: Switch modes.
-  - Body: `{"mode": "LIVE"}`
-- `POST /download-tokens`: Update Instrument Master to DB.
+### 1. Backend Setup
+Navigate to the `backend` folder and set up Python:
 
-## 5. Critical Notes for Production
-- **Live Trading Loop**: Runs automatically in background after Login.
-- **Database**: Uses SQLite (`prod_trading.db`). `instrument_master` table is populated via the "Scrip Master" button. **You must click this once per day** before trading.
-- **Safety**: System will not trade if Volatility is too low (ATR check).
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+**Configuration**:
+Create a `.env` file in the `backend/` directory with your credentials:
+```ini
+ANGEL_API_KEY=your_api_key
+ANGEL_CLIENT_ID=your_client_id
+ANGEL_PIN=1234
+ANGEL_TOTP_KEY=your_totp_secret
+
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=your_chat_id
+
+FLASK_SECRET_KEY=supersecretkey
+```
+
+### 2. Frontend Setup
+Navigate to the `frontend` folder and install dependencies:
+
+```bash
+cd frontend
+npm install
+```
+
+---
+
+## ▶️ How to Run
+
+### Option A: One-Click Script (Windows)
+Double-click the `start_system.bat` file in the root directory. This will launch both the Backend and Frontend in separate windows.
+
+### Option B: Manual Start
+
+**Terminal 1 (Backend):**
+```bash
+cd backend
+venv\Scripts\activate
+python app.py
+```
+*Server runs at: http://localhost:5000*
+
+**Terminal 2 (Frontend):**
+```bash
+cd frontend
+npm start
+```
+*Dashboard runs at: http://localhost:3000*
+
+---
+
+## 📊 Usage
+
+1. **Login**: Open the dashboard and log in (Auto-login if credentials are in `.env`).
+2. **Select Mode**: Toggle between **PAPER** (Simulated) and **LIVE** (Real Money) mode in the top right.
+3. **Wait for Signals**: The system automatically scans NIFTY/BANKNIFTY.
+4. **Monitor**: View live signals, trades, and Greeks on the dashboard.
+
+---
+
+## 🛡️ Safety Mechanisms
+- **Fail-Safe**: Trading continues even if Greeks/PCR APIs fail.
+- **Risk Management**: Hard Stop Loss, Trailing SL, and Max Daily Trades limit.
