@@ -1,0 +1,41 @@
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+class Config:
+    # Database
+    SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'sqlite:///prod_trading.db')
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    
+    # Angel One
+    ANGEL_API_KEY = os.getenv('ANGEL_API_KEY')
+    ANGEL_CLIENT_ID = os.getenv('ANGEL_CLIENT_ID')
+    ANGEL_PIN = os.getenv('ANGEL_PIN')
+    ANGEL_TOTP_KEY = os.getenv('ANGEL_TOTP_KEY')
+    
+    # App Settings
+    SECRET_KEY = os.getenv('SECRET_KEY', 'super-secret-production-key')
+    ENV = os.getenv('FLASK_ENV', 'production')
+    
+    # Telegram Notifications
+    TELEGRAM_BOT_TOKEN = "8138489350:AAFbDl7VPsTAUSq0d4bqri2sfmpl6Zna7WA"
+    TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '1302892203')
+    
+    # Trading Config
+    MAX_TRADES_PER_DAY = 2
+    MAX_LOSS_PER_DAY = 2000 # INR
+    RISK_PER_TRADE = 1000 # INR
+    
+    # Instruments
+    INSTRUMENTS = {
+        'NIFTY': {'token': '99926000', 'exchange': 'NSE', 'lot_size': 50, 'strike_step': 50},
+        'BANKNIFTY': {'token': '99926009', 'exchange': 'NSE', 'lot_size': 15, 'strike_step': 100}
+    }
+
+class ProductionConfig(Config):
+    DEBUG = False
+
+class DevelopmentConfig(Config):
+    DEBUG = True

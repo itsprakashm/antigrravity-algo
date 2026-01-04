@@ -1,0 +1,395 @@
+
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+from config import Config, ProductionConfig
+from models import db, TradeInfo
+from auth_angel import AngelAuth
+from execution import ExecutionManager
+from strategy_engine import StrategyEngine
+import logging
+import threading
+import time
+from datetime import datetime
+from api_debug_logger import api_logger
+
+# Setup Logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
+logger = logging.getLogger(__name__)
+
+from flask_socketio import SocketIO, emit
+
+# WebSocket Ticker Import
+from websocket_ticker import start_websocket_ticker_thread
+
+app = Flask(__name__)
+app.config.from_object(ProductionConfig)
+CORS(app)
+socketio = SocketIO(app, cors_allowed_origins="*")
+
+@app.errorhandler(500)
+def internal_error(error):
+    logger.error(f"Server Error: {error}")
+    return jsonify({'error': 'Internal Server Error', 'details': str(error)}), 500
+
+@app.errorhandler(Exception)
+def unhandled_exception(e):
+    logger.error(f"Unhandled Exception: {e}")
+    return jsonify({'error': 'Unhandled Exception', 'details': str(e)}), 500
+
+# Init DB
+db.init_app(app)
+
+from backtest_engine import BacktestEngine
+from data_loader import DataLoader
+from live_engine import LiveTradingEngine
+from option_greeks_service import OptionGreeksService
+from pcr_service import PCRService
+
+# Global instances
+angel_auth = AngelAuth(
+    api_key=app.config['ANGEL_API_KEY'],
+    client_id=app.config['ANGEL_CLIENT_ID'],
+    pin=app.config['ANGEL_PIN'],
+    totp_key=app.config['ANGEL_TOTP_KEY']
+)
+execution_manager = ExecutionManager(angel_auth)
+strategy_engine = StrategyEngine()
+data_loader = DataLoader(angel_auth)
+backtest_engine = BacktestEngine(angel_auth)
+
+# Initialize Live Engine
+live_engine = LiveTradingEngine(app, angel_auth, strategy_engine, execution_manager, data_loader)
+
+# Initialize Option Greeks Service (PHASE 1 & 2)
+greeks_service = OptionGreeksService(angel_auth)
+
+# Initialize PCR Service (PHASE 2 & 4)
+pcr_service = PCRService(angel_auth, greeks_service)
+
+# -------------------------------------------------------------------
+# ROUTES
+# -------------------------------------------------------------------
+
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({'status': 'ok', 'mode': 'PAPER' if execution_manager.is_paper else 'LIVE'})
+
+@app.route('/signal-status', methods=['GET'])
+def get_signal_status():
+    """Get the latest signal check result for dashboard"""
+    return jsonify(live_engine.get_signal_state())
+
+# -------------------------------------------------------------------
+# PHASE 1: OPTION GREEKS HEALTH CHECK API
+# -------------------------------------------------------------------
+
+@app.route('/health/option-greeks', methods=['GET'])
+def option_greeks_health():
+    """
+    PHASE 1: Validate Option Greek data from Angel One
+    
+    This endpoint is ONLY for validation & debugging.
+    It does NOT place trades or affect trading logic.
+    
+    Query Params:
+        underlying: "NIFTY" or "BANKNIFTY" (default: "NIFTY")
+        expiry: Optional expiry date "25JAN2024". If omitted, uses next weekly expiry.
+    
+    Returns:
+        {
+            "status": "OK" | "ERROR",
+            "underlying": str,
+            "expiry": str,
+            "summary": {...},
+            "error": str (if status == ERROR)
+        }
+    """
+    try:
+        underlying = request.args.get('underlying', 'NIFTY').upper()
+        expiry = request.args.get('expiry')
+        
+        # Validate underlying
+        if underlying not in ['NIFTY', 'BANKNIFTY']:
+            return jsonify({
+                'status': 'ERROR',
+                'error': f'Invalid underlying: {underlying}. Must be NIFTY or BANKNIFTY'
+            }), 400
+        
+        # Get next expiry if not provided
+        if not expiry:
+            expiry = greeks_service.get_next_expiry(underlying)
+            if not expiry:
+                return jsonify({
+                    'status': 'ERROR',
+                    'underlying': underlying,
+                    'error': 'Could not determine next expiry date'
+                }), 500
+        
+        logger.info(f"Greeks Health Check requested: {underlying} {expiry}")
+        
+        # Run health validation
+        result = greeks_service.validate_greeks_health(underlying, expiry)
+        
+        # Return appropriate status code
+        if result['status'] == 'OK':
+            return jsonify(result), 200
+        else:
+            return jsonify(result), 503  # Service Unavailable
+            
+    except Exception as e:
+        logger.error(f"Greeks Health Check Exception: {e}")
+        return jsonify({
+            'status': 'ERROR',
+            'error': f'Exception: {str(e)}'
+        }), 500
+
+# -------------------------------------------------------------------
+# PHASE 2: PCR HEALTH CHECK API
+# -------------------------------------------------------------------
+
+@app.route('/health/pcr', methods=['GET'])
+def pcr_health():
+    """
+    PHASE 2: Validate Put-Call Ratio (PCR) Data
+    
+    Query Params:
+        underlying: "NIFTY" or "BANKNIFTY" (default: "NIFTY")
+    
+    Returns:
+        {
+            "status": "OK" | "ERROR",
+            "pcr": float,
+            "bias": "BULLISH" | "BEARISH" | "NEUTRAL",
+            "summary": { ... }
+        }
+    """
+    try:
+        underlying = request.args.get('underlying', 'NIFTY').upper()
+        
+        if underlying not in ['NIFTY', 'BANKNIFTY']:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid underlying'}), 400
+            
+        result = pcr_service.get_pcr(underlying)
+        
+        if result['status'] == 'OK':
+            return jsonify(result), 200
+        else:
+            return jsonify(result), 503
+            
+    except Exception as e:
+        logger.error(f"PCR Health Exception: {e}")
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+@app.route('/user-profile', methods=['GET'])
+def get_user_profile():
+    """Get logged-in user profile from Angel One"""
+    try:
+        inst = angel_auth.get_instance()
+        if inst:
+            profile = inst.getProfile(angel_auth.auth_data.get('refreshToken'))
+            api_logger.log_angel_api_call('getProfile', {}, profile)
+            if profile and profile.get('status'):
+                return jsonify({
+                    'success': True,
+                    'user': profile.get('data', {})
+                })
+        return jsonify({'success': False, 'message': 'Not logged in'}), 401
+    except Exception as e:
+        logger.error(f"Profile fetch error: {e}")
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@app.route('/login', methods=['POST'])
+def login():
+    success, message = angel_auth.login()
+    api_logger.log_api_call('/login', 'POST', {}, {'success': success, 'message': message}, 200 if success else 401)
+    if success:
+        # Start Live Trading Engine in Background if not running
+        if not live_engine.running:
+            t = threading.Thread(target=live_engine.start, daemon=True)
+            t.start()
+            
+        # Trigger Instrument Download in Background
+        def auto_update():
+            from token_manager import download_and_update_instruments
+            logger.info("Auto-updating instruments after login...")
+            download_and_update_instruments(app)
+            
+        threading.Thread(target=auto_update, daemon=True).start()
+            
+        return jsonify({'success': True, 'message': message})
+    return jsonify({'success': False, 'message': message}), 401
+
+@app.route('/backtest', methods=['POST'])
+def run_backtest():
+    data = request.json
+    start_date = data.get('start_date')
+    end_date = data.get('end_date')
+    symbol = data.get('symbol', 'NIFTY')
+    
+    # Create backtest-specific log entry
+    backtest_log = {
+        'timestamp': datetime.now().isoformat(),
+        'request': data,
+        'steps': []
+    }
+    
+    logger.info(f"Backtest Request: {symbol} from {start_date} to {end_date}")
+    backtest_log['steps'].append(f"Request received: {symbol} from {start_date} to {end_date}")
+    
+    # Resolve Futures Token for Backtest
+    from token_manager import get_current_futures_token
+    
+    token = None
+    token_info = None
+    try:
+        t_obj, t_info = get_current_futures_token(symbol, datetime.strptime(end_date, "%Y-%m-%d").date())
+        token = t_obj
+        token_info = t_info
+        logger.info(f"Found Futures Token: {token} for {symbol}")
+        backtest_log['steps'].append(f"Futures token found: {token}")
+        if t_info:
+            backtest_log['token_details'] = {
+                'token': token,
+                'name': t_info.name if hasattr(t_info, 'name') else None,
+                'expiry': str(t_info.expiry) if hasattr(t_info, 'expiry') else None
+            }
+    except Exception as e:
+        logger.error(f"Futures token lookup failed: {e}")
+        backtest_log['steps'].append(f"Token lookup error: {str(e)}")
+        
+    if not token and symbol in app.config['INSTRUMENTS']:
+         token = app.config['INSTRUMENTS'][symbol]['token']
+         logger.warning(f"Using fallback Index token: {token}")
+         backtest_log['steps'].append(f"Using fallback Index token: {token}")
+    
+    if token:
+        logger.info(f"Running backtest with token {token}...")
+        backtest_log['steps'].append(f"Starting backtest execution...")
+        
+        trades = backtest_engine.run_daily_backtest(symbol, token, start_date, end_date)
+        
+        logger.info(f"Backtest completed. Trades found: {len(trades)}")
+        backtest_log['steps'].append(f"Backtest completed. Trades: {len(trades)}")
+        backtest_log['trades'] = trades
+        
+        # Add detailed execution log from backtest engine
+        backtest_log['detailed_execution'] = backtest_engine.detailed_log
+        
+        response = {'trades': trades, 'symbol': symbol, 'token': str(token), 'count': len(trades)}
+        
+        # Write comprehensive log to backtest-specific log file
+        with open('backtest_response.log', 'a') as f:
+            import json
+            f.write('='*100 + '\n')
+            f.write(f'BACKTEST RUN: {datetime.now().isoformat()}\n')
+            f.write('='*100 + '\n')
+            f.write(json.dumps(backtest_log, indent=2, default=str) + '\n')
+            f.write('='*100 + '\n\n')
+        
+        api_logger.log_api_call('/backtest', 'POST', data, response, 200)
+        return jsonify(response)
+    
+    error_response = {'error': 'Invalid Symbol or Token Not Found', 'symbol': symbol}
+    backtest_log['error'] = error_response
+    
+    # Write error to backtest log
+    with open('backtest_response.log', 'a') as f:
+        import json
+        f.write(json.dumps(backtest_log, indent=2, default=str) + '\n' + '='*80 + '\n')
+    
+    api_logger.log_api_call('/backtest', 'POST', data, error_response, 400)
+    return jsonify(error_response), 400
+
+@app.route('/set-mode', methods=['POST'])
+def set_mode():
+    data = request.json
+    mode = data.get('mode', 'PAPER')
+    execution_manager.set_mode(mode)
+    return jsonify({'success': True, 'mode': mode})
+
+@app.route('/trades', methods=['GET'])
+def get_trades():
+    date_filter = request.args.get('date') # YYYY-MM-DD
+    
+    query = TradeInfo.query
+    if date_filter:
+        try:
+            target_date = datetime.strptime(date_filter, "%Y-%m-%d").date()
+            query = query.filter(TradeInfo.date == target_date)
+        except ValueError:
+            pass
+            
+    trades = query.order_by(TradeInfo.timestamp.desc()).all()
+    result = []
+    for t in trades:
+        result.append({
+            'id': t.id,
+            'date': t.date.isoformat() if t.date else None,
+            'time': t.timestamp.isoformat() if t.timestamp else None,
+            'symbol': t.trading_symbol,
+            'side': t.side,
+            'entry': t.entry_price,
+            'exit': t.exit_price,
+            'pnl': t.pnl,
+            'status': t.status,
+            'reason': t.exit_reason
+        })
+    return jsonify({'trades': result})
+
+# -------------------------------------------------------------------
+# INITIALIZATION
+# -------------------------------------------------------------------
+
+@app.route('/download-tokens', methods=['POST'])
+def update_tokens():
+    from token_manager import download_and_update_instruments
+    success, msg = download_and_update_instruments(app)
+    return jsonify({'success': success, 'message': msg})
+
+@socketio.on('connect')
+def handle_connect():
+    logger.info(f"✅ Client Connected to WebSocket - SID: {request.sid}")
+    emit('status', {'msg': 'Connected'})
+    
+    # Send last known prices immediately upon connection
+    # This ensures UI is populated even if market is slow/closed
+    from websocket_ticker import TICKER_STATUS
+    if TICKER_STATUS['last_nifty'] > 0:
+        emit('price_update', {'symbol': 'NIFTY', 'price': TICKER_STATUS['last_nifty']})
+        logger.info(f"Sent cached NIFTY to {request.sid}")
+        
+    if TICKER_STATUS['last_banknifty'] > 0:
+        emit('price_update', {'symbol': 'BANKNIFTY', 'price': TICKER_STATUS['last_banknifty']})
+        logger.info(f"Sent cached BANKNIFTY to {request.sid}")
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    logger.info(f"❌ Client Disconnected from WebSocket - SID: {request.sid}")
+
+@app.route('/test-emit', methods=['GET'])
+def test_emit():
+    """Manually trigger a test price emission"""
+    try:
+        socketio.emit('price_update', {'symbol': 'NIFTY', 'price': 99999.99})
+        socketio.emit('price_update', {'symbol': 'BANKNIFTY', 'price': 88888.88})
+        logger.info("Test emissions sent")
+        return jsonify({'success': True, 'message': 'Test prices emitted'})
+    except Exception as e:
+        logger.error(f"Test emit failed: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/ws-debug', methods=['GET'])
+def ws_debug():
+    from websocket_ticker import TICKER_STATUS
+    return jsonify(TICKER_STATUS)
+
+if __name__ == '__main__':
+    # Ensure tables exist
+    with app.app_context():
+        db.create_all()
+        
+    # Start WebSocket Ticker for Live Prices
+    # This avoids API rate limits by using the efficient socket feed
+    websocket_thread = start_websocket_ticker_thread(angel_auth, socketio, app.config)
+        
+    socketio.run(app, debug=True, port=5000)

@@ -1,0 +1,19 @@
+
+version: '3.8'
+
+services:
+  tradedb:
+    image: postgres:15-alpine
+    container_name: algo_tradedb
+    environment:
+      POSTGRES_USER: algo_user
+      POSTGRES_PASSWORD: secure_password_123
+      POSTGRES_DB: algotrading_prod
+    ports:
+      - "5435:5432"  # Using 5435 to avoid conflicts
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
