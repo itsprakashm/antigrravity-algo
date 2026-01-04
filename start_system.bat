@@ -8,9 +8,9 @@ echo ===================================================
 echo.
 
 :: 1. Check Python
-python --version >nul 2>&1
+py --version >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [ERROR] Python is not installed or not in PATH.
+    echo [ERROR] Python is not installed or not in PATH - tested py launcher.
     pause
     exit
 )
@@ -24,7 +24,7 @@ if %errorlevel% neq 0 (
 )
 
 echo [INFO] Starting Backend Server...
-start "AlgoProd Backend" cmd /k "cd backend && if not exist venv (python -m venv venv && call venv\Scripts\activate && pip install -r requirements.txt) else (call venv\Scripts\activate) && python app.py"
+start "AlgoProd Backend" cmd /k "cd backend && if not exist venv (py -m venv venv && call venv\Scripts\activate && pip install -r requirements.txt) else (call venv\Scripts\activate) && py app.py"
 
 echo [INFO] Starting Frontend Dashboard...
 timeout /t 5

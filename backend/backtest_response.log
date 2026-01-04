@@ -14844,3 +14844,701 @@ BACKTEST RUN: 2026-01-04T16:55:02.998904
 }
 ====================================================================================================
 
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:22:14.324301
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:22:11.577843",
+  "request": {
+    "start_date": "2026-01-02",
+    "end_date": "2026-01-02",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2026-01-02 to 2026-01-02",
+    "Futures token found: 49229",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49229",
+    "name": "NIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "49229",
+      "start_date": "2026-01-02",
+      "end_date": "2026-01-02",
+      "total_days": 1
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:22:29.732617
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:22:27.440864",
+  "request": {
+    "start_date": "2026-01-02",
+    "end_date": "2026-01-02",
+    "symbol": "BANKNIFTY"
+  },
+  "steps": [
+    "Request received: BANKNIFTY from 2026-01-02 to 2026-01-02",
+    "Futures token found: 49224",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49224",
+    "name": "BANKNIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "BANKNIFTY",
+      "token": "49224",
+      "start_date": "2026-01-02",
+      "end_date": "2026-01-02",
+      "total_days": 1
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:22:47.128680
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:22:44.888206",
+  "request": {
+    "start_date": "2025-12-31",
+    "end_date": "2025-12-31",
+    "symbol": "BANKNIFTY"
+  },
+  "steps": [
+    "Request received: BANKNIFTY from 2025-12-31 to 2025-12-31",
+    "Futures token found: 49224",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49224",
+    "name": "BANKNIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "BANKNIFTY",
+      "token": "49224",
+      "start_date": "2025-12-31",
+      "end_date": "2025-12-31",
+      "total_days": 1
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:23:00.210147
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:22:55.899334",
+  "request": {
+    "start_date": "2025-12-30",
+    "end_date": "2025-12-31",
+    "symbol": "BANKNIFTY"
+  },
+  "steps": [
+    "Request received: BANKNIFTY from 2025-12-30 to 2025-12-31",
+    "Futures token found: 49224",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49224",
+    "name": "BANKNIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "BANKNIFTY",
+      "token": "49224",
+      "start_date": "2025-12-30",
+      "end_date": "2025-12-31",
+      "total_days": 2
+    },
+    {
+      "date": "2025-12-30",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-30"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:24:57.034374
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:24:46.046821",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "BANKNIFTY"
+  },
+  "steps": [
+    "Request received: BANKNIFTY from 2025-12-28 to 2026-01-04",
+    "Futures token found: 49224",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49224",
+    "name": "BANKNIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "BANKNIFTY",
+      "token": "49224",
+      "start_date": "2025-12-28",
+      "end_date": "2026-01-04",
+      "total_days": 5
+    },
+    {
+      "date": "2025-12-29",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-29"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-30",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-30"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-01",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-01"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:25:10.880813
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:25:00.141039",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "BANKNIFTY"
+  },
+  "steps": [
+    "Request received: BANKNIFTY from 2025-12-28 to 2026-01-04",
+    "Futures token found: 49224",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49224",
+    "name": "BANKNIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "BANKNIFTY",
+      "token": "49224",
+      "start_date": "2025-12-28",
+      "end_date": "2026-01-04",
+      "total_days": 5
+    },
+    {
+      "date": "2025-12-29",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-29"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-30",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-30"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-01",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-01"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:31:28.070878
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:31:16.406567",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2025-12-28 to 2026-01-04",
+    "Futures token found: 49229",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49229",
+    "name": "NIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "49229",
+      "start_date": "2025-12-28",
+      "end_date": "2026-01-04",
+      "total_days": 5
+    },
+    {
+      "date": "2025-12-29",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-29"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-30",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-30"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-01",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-01"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:32:51.703251
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:32:40.032924",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2025-12-28 to 2026-01-04",
+    "Futures token found: 49229",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "token_details": {
+    "token": "49229",
+    "name": "NIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "49229",
+      "start_date": "2025-12-28",
+      "end_date": "2026-01-04",
+      "total_days": 5
+    },
+    {
+      "date": "2025-12-29",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-29"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-30",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-30"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-01",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-01"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:39:06.978680
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:38:56.103136",
+  "request": {
+    "start_date": "2025-12-23",
+    "end_date": "2025-12-27",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2025-12-23 to 2025-12-27",
+    "Futures token found: 49229",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 1"
+  ],
+  "token_details": {
+    "token": "49229",
+    "name": "NIFTY27JAN26FUT",
+    "expiry": "2026-01-27"
+  },
+  "trades": [
+    {
+      "date": "2025-12-23",
+      "time": "2025-12-23 13:25:00+05:30",
+      "symbol": "NIFTY",
+      "side": "BUY",
+      "trading_symbol": "NIFTY26200CE",
+      "strike": 26200,
+      "option_type": "CE",
+      "entry": 1311.085,
+      "exit": 1320.1795749999997,
+      "pnl": 454.7287499999811,
+      "reason": "SL_HIT"
+    }
+  ],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "49229",
+      "start_date": "2025-12-23",
+      "end_date": "2025-12-27",
+      "total_days": 4
+    },
+    {
+      "date": "2025-12-23",
+      "events": [
+        {
+          "time": "2025-12-23 13:25:00+05:30",
+          "event": "signal_check",
+          "price": 26221.7,
+          "logic_status": {
+            "trend_alignment": {
+              "5m": "BULL",
+              "15m": "BULL",
+              "status": "PASS"
+            },
+            "volume_expansion": {
+              "volume": 131.0,
+              "vol_sma": 129.3,
+              "status": "PASS"
+            },
+            "rsi_filter": {
+              "rsi": 58.057851239669034,
+              "status": "PASS"
+            }
+          },
+          "signal": "BUY"
+        },
+        {
+          "time": "2025-12-23 13:25:00+05:30",
+          "event": "signal_generated",
+          "signal": "BUY",
+          "price": 26221.7,
+          "candle_data": {
+            "open": 26223.6,
+            "high": 26223.9,
+            "low": 26219.1,
+            "close": 26221.7,
+            "volume": 131,
+            "rsi": 58.057851239669034,
+            "atr": 7.342857142857091
+          }
+        },
+        {
+          "time": "2025-12-23 13:25:00+05:30",
+          "event": "position_opened",
+          "position": {
+            "side": "BUY",
+            "trading_symbol": "NIFTY26200CE",
+            "strike": 26200.0,
+            "option_type": "CE",
+            "entry_price": 1311.085,
+            "futures_price": 26221.7,
+            "sl": 1179.9765,
+            "quantity": 50
+          }
+        },
+        {
+          "time": "2025-12-23 14:30:00+05:30",
+          "event": "position_closed",
+          "trading_symbol": "NIFTY26200CE",
+          "strike": 26200,
+          "option_type": "CE",
+          "entry_price": 1311.085,
+          "exit_price": 1320.1795749999997,
+          "exit_reason": "SL_HIT",
+          "pnl": 454.7287499999811,
+          "candle_data": {
+            "open": 26249.0,
+            "high": 26250.7,
+            "low": 26230.1,
+            "close": 26238.8
+          }
+        }
+      ]
+    },
+    {
+      "date": "2025-12-24",
+      "events": [
+        {
+          "time": "2025-12-24 13:25:00+05:30",
+          "event": "signal_check",
+          "price": 26202.0,
+          "logic_status": {
+            "trend_alignment": {
+              "5m": "BEAR",
+              "15m": "BULL",
+              "status": "FAIL"
+            }
+          },
+          "signal": null
+        },
+        {
+          "time": "2025-12-24 14:15:00+05:30",
+          "event": "signal_check",
+          "price": 26183.0,
+          "logic_status": {
+            "trend_alignment": {
+              "5m": "BEAR",
+              "15m": "BULL",
+              "status": "FAIL"
+            }
+          },
+          "signal": null
+        }
+      ]
+    },
+    {
+      "date": "2025-12-25",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-25"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-26",
+      "events": [
+        {
+          "time": "2025-12-26 13:25:00+05:30",
+          "event": "signal_check",
+          "price": 26064.1,
+          "logic_status": {
+            "trend_alignment": {
+              "5m": "BEAR",
+              "15m": "BULL",
+              "status": "FAIL"
+            }
+          },
+          "signal": null
+        },
+        {
+          "time": "2025-12-26 14:15:00+05:30",
+          "event": "signal_check",
+          "price": 26049.9,
+          "logic_status": {
+            "trend_alignment": {
+              "5m": "BEAR",
+              "15m": "BULL",
+              "status": "FAIL"
+            }
+          },
+          "signal": null
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+

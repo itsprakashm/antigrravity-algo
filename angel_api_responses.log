@@ -14317,3 +14317,2241 @@
   }
 }
 ================================================================================
+{
+  "timestamp": "2026-01-04T23:57:40.087600",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:57:40.636104",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:36.832194",
+  "api": "Angel One - getCandleData_2025-12-26",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2025-12-26 09:15",
+    "todate": "2025-12-26 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:45.141378",
+  "api": "Angel One - getCandleData_2025-12-26",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2025-12-26 09:15",
+    "todate": "2025-12-26 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:49.386939",
+  "api": "Angel One - getCandleData_2025-12-29",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2025-12-29 09:15",
+    "todate": "2025-12-29 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:49.631308",
+  "api": "Angel One - getCandleData_2025-12-30",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2025-12-30 09:15",
+    "todate": "2025-12-30 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:49.894383",
+  "api": "Angel One - getCandleData_2025-12-31",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2025-12-31 09:15",
+    "todate": "2025-12-31 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:50.102473",
+  "api": "Angel One - getCandleData_2026-01-01",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2026-01-01 09:15",
+    "todate": "2026-01-01 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:50.306420",
+  "api": "Angel One - getCandleData_2026-01-02",
+  "request": {
+    "exchange": "NFO",
+    "symboltoken": "99926000",
+    "interval": "FIVE_MINUTE",
+    "fromdate": "2026-01-02 09:15",
+    "todate": "2026-01-02 15:30"
+  },
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": []
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:59:06.391168",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:59:06.910817",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:02:30.246105",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:02:30.696641",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:05:07.466860",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:05:08.230659",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:06:05.540406",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:06:06.174855",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:10:56.648409",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:10:57.281755",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:11:06.892677",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:11:07.747726",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:12:21.216962",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:12:21.811205",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:16:42.194713",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:16:42.957735",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:30:31.788104",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:30:32.399800",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:08.189838",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:13.542377",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:19.323752",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:19.966818",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:56.396375",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:56.961508",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:38:06.688344",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:38:07.143724",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:39:06.433499",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:39:07.029201",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:39:13.631025",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:39:14.222057",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:40:16.344464",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:40:16.748842",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:42:00.004305",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:42:00.622153",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:42:06.371857",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:42:34.313070",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:46:09.366192",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:46:10.613109",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:47:59.326323",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:47:59.860998",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:50:23.743915",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:50:24.468162",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:51:07.352346",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:51:07.954970",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:52:44.258189",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:52:44.842733",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:57:12.829042",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:57:13.499353",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:00:09.492522",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:00:10.072203",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:02:22.569930",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:02:23.168880",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:13:23.338573",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:13:23.773714",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:13:24.347072",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:13:24.812002",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:13:25.006959",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:13:25.553290",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:17:29.919012",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:17:30.618493",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:20:43.967636",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T01:20:44.624842",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "A1470435",
+      "name": "AMIT KUMAR PAREEK",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "cde_fo",
+        "ncx_fo",
+        "bse_fo",
+        "bse_cm",
+        "mcx_fo"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================

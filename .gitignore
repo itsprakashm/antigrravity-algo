@@ -27,3 +27,6 @@ logs/
 # IDEs
 .vscode/
 .idea/
+
+# Backend
+backend/.env

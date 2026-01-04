@@ -20,15 +20,20 @@ class LiveTradingEngine:
         self.loader = data_loader
         self.running = False
         self.last_signal_check = {} # { 'NIFTY': datetime }
-        self.current_signal_state = {
-            'direction': 'NONE',
-            'source': 'Supertrend + RSI + Volume',
-            'timestamp': None,
-            'details': {}
-        }
+        
+        # Initialize default state for both instruments
+        self.signals = {}
+        for loop_sym in ['NIFTY', 'BANKNIFTY']:
+            self.signals[loop_sym] = {
+                'direction': 'NONE',
+                'source': 'Supertrend + RSI + Volume',
+                'timestamp': None,
+                'details': {},
+                'targets': {'current': 0, 'pivot': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
+            }
         
     def get_signal_state(self):
-        return self.current_signal_state
+        return self.signals
 
     def start(self):
         self.running = True
@@ -53,10 +58,11 @@ class LiveTradingEngine:
         
         if current_time < start_time or current_time > end_time:
             # Check for non-trading hours processing if needed (e.g. data cleanup)
-            return
+            pass 
+            # We continue to allow Dashboard Updates even if market is closed
 
         # 2. Iterate Configured Instruments
-        instruments = ['NIFTY'] #, 'BANKNIFTY'] 
+        instruments = ['NIFTY', 'BANKNIFTY'] 
         
         for symbol in instruments:
             self.process_instrument(symbol, now)
@@ -132,8 +138,12 @@ class LiveTradingEngine:
         Periodic Signal Generation
         """
         # Time Filter (No entry after 14:30)
+        # We allow data fetching, but will block ENTRY later
+        trading_allowed = True
         if now.time() > datetime.strptime("14:30", "%H:%M").time():
-            return
+            trading_allowed = False
+        
+        logger.info(f"DEBUG: Checking Signal/Data for {symbol} (Trading: {trading_allowed})")
 
         # Fetch Recent Data for FUTURES
         fut_token, fut_inst = get_current_futures_token(symbol, now.date())
@@ -179,11 +189,48 @@ class LiveTradingEngine:
              # Logic to extract failures from reasons dict if needed
              pass
 
-        self.current_signal_state = {
+
+        # PIPELINE: PIVOT POINTS (Real Support/Resistance)
+        # Fetch Daily Data for Pivot Calculation
+        try:
+            daily_val = self.auth.get_instance().getCandleData({
+                "exchange": fut_inst.exchange,
+                "symboltoken": fut_token,
+                "interval": "ONE_DAY",
+                "fromdate": (now - timedelta(days=5)).strftime('%Y-%m-%d %H:%M'),
+                "todate": now.strftime('%Y-%m-%d %H:%M')
+            })
+            
+            pivots = {'pp': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
+            if daily_val and daily_val.get('data'):
+                # Get previous day candle (last completed candle)
+                df_daily = pd.DataFrame(daily_val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
+                # Last candle in valid data is likely "today" if market is open, so we take -2 or check dates
+                # But typically D-1 is the second to last if today's candle exists
+                previous_candle = df_daily.iloc[-2] if len(df_daily) > 1 else df_daily.iloc[-1]
+                
+                pivots = self.strategy.calculate_pivot_points(
+                    previous_candle['high'], 
+                    previous_candle['low'], 
+                    previous_candle['close']
+                )
+        except Exception as e:
+            logger.error(f"Pivot Fetch Error: {e}")
+            pivots = {'pp': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
+
+        self.signals[symbol] = {
             'direction': signal if signal else 'NONE',
             'source': 'Supertrend + RSI + Volume',
             'timestamp': now.strftime("%H:%M:%S"),
-            'details': reasons
+            'details': reasons,
+            'targets': {
+                'current': current_futures_price,
+                'pivot': pivots['pp'],
+                'r1': pivots['r1'],
+                's1': pivots['s1'],
+                'r2': pivots['r2'],
+                's2': pivots['s2']
+            }
         }
         
         # Risk Check: Max Trades Per Day
@@ -192,6 +239,9 @@ class LiveTradingEngine:
             TradeInfo.symbol == symbol
         ).count()
         
+        if not trading_allowed:
+             return
+
         if daily_trades >= Config.MAX_TRADES_PER_DAY:
             return
         

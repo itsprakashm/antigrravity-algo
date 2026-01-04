@@ -430,3 +430,93 @@
   "status_code": 200
 }
 ================================================================================
+{
+  "timestamp": "2026-01-04T23:58:36.886712",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-26",
+    "end_date": "2025-12-26",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "NIFTY",
+    "token": "99926000",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:45.174698",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-26",
+    "end_date": "2025-12-27",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "NIFTY",
+    "token": "99926000",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:58:50.325620",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "NIFTY",
+    "token": "99926000",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:10:52.152807",
+  "endpoint": "/login",
+  "method": "POST",
+  "request": {},
+  "response": {
+    "success": true,
+    "message": "Login Successful"
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:37:14.566772",
+  "endpoint": "/login",
+  "method": "POST",
+  "request": {},
+  "response": {
+    "success": true,
+    "message": "Login Successful"
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T00:39:10.470505",
+  "endpoint": "/login",
+  "method": "POST",
+  "request": {},
+  "response": {
+    "success": true,
+    "message": "Login Successful"
+  },
+  "status_code": 200
+}
+================================================================================

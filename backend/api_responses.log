@@ -2761,3 +2761,191 @@
   "status_code": 200
 }
 ================================================================================
+{
+  "timestamp": "2026-01-04T23:18:01.101659",
+  "endpoint": "/login",
+  "method": "POST",
+  "request": {},
+  "response": {
+    "success": true,
+    "message": "Login Successful"
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:22:14.326835",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2026-01-02",
+    "end_date": "2026-01-02",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "NIFTY",
+    "token": "49229",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:22:29.733911",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2026-01-02",
+    "end_date": "2026-01-02",
+    "symbol": "BANKNIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "BANKNIFTY",
+    "token": "49224",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:22:47.130440",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-31",
+    "end_date": "2025-12-31",
+    "symbol": "BANKNIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "BANKNIFTY",
+    "token": "49224",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:23:00.212916",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-30",
+    "end_date": "2025-12-31",
+    "symbol": "BANKNIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "BANKNIFTY",
+    "token": "49224",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:24:57.038403",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "BANKNIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "BANKNIFTY",
+    "token": "49224",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:25:10.884267",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "BANKNIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "BANKNIFTY",
+    "token": "49224",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:31:28.074995",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "NIFTY",
+    "token": "49229",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:32:51.707255",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [],
+    "symbol": "NIFTY",
+    "token": "49229",
+    "count": 0
+  },
+  "status_code": 200
+}
+================================================================================
+{
+  "timestamp": "2026-01-04T23:39:06.985029",
+  "endpoint": "/backtest",
+  "method": "POST",
+  "request": {
+    "start_date": "2025-12-23",
+    "end_date": "2025-12-27",
+    "symbol": "NIFTY"
+  },
+  "response": {
+    "trades": [
+      {
+        "date": "2025-12-23",
+        "time": "2025-12-23 13:25:00+05:30",
+        "symbol": "NIFTY",
+        "side": "BUY",
+        "trading_symbol": "NIFTY26200CE",
+        "strike": 26200,
+        "option_type": "CE",
+        "entry": 1311.085,
+        "exit": 1320.1795749999997,
+        "pnl": 454.7287499999811,
+        "reason": "SL_HIT"
+      }
+    ],
+    "symbol": "NIFTY",
+    "token": "49229",
+    "count": 1
+  },
+  "status_code": 200
+}
+================================================================================

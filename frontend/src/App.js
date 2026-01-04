@@ -7,6 +7,9 @@ import io from 'socket.io-client';
 import Login from './Login';
 import Reports from './Reports';
 
+
+import MarketTrend from './MarketTrend';
+
 const API_URL = 'http://localhost:5000';
 
 function App() {
@@ -16,6 +19,7 @@ function App() {
     const [userProfile, setUserProfile] = useState(null);
     const [socket, setSocket] = useState(null);
     const [isDownloading, setIsDownloading] = useState(false);
+    const [signalStatus, setSignalStatus] = useState(null);
 
     useEffect(() => {
         // Initialize Socket.IO connection inside component
@@ -96,7 +100,7 @@ function App() {
         return () => clearInterval(interval);
     }, [isDownloading, status]);
 
-    // Effect for User Profile - Initial Load only
+    // Effect for User Profile - Using polling or initial load
     useEffect(() => {
         const fetchProfile = async () => {
             try {
@@ -109,6 +113,21 @@ function App() {
             }
         };
         if (!isDownloading) fetchProfile();
+    }, []);
+
+    // Effect for Signal Status (Lifted from Dashboard)
+    useEffect(() => {
+        const fetchSignal = async () => {
+            try {
+                const res = await axios.get(`${API_URL}/signal-status`);
+                setSignalStatus(res.data);
+            } catch (e) {
+                // minor error
+            }
+        };
+        fetchSignal();
+        const interval = setInterval(fetchSignal, 2000);
+        return () => clearInterval(interval);
     }, []);
 
 
@@ -140,7 +159,11 @@ function App() {
 
     return (
         <Router>
-            <div className="min-h-screen bg-slate-900 text-slate-100 font-sans selection:bg-blue-500 selection:text-white">
+            <div className="min-h-screen bg-slate-900 text-slate-100 font-sans selection:bg-blue-500 selection:text-white flex flex-col">
+
+                {/* Market Marquee */}
+                <MarketTrend prices={prices} signalStatus={signalStatus} />
+
                 {/* Header */}
                 <header className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center shadow-lg sticky top-0 z-50">
                     <div className="flex items-center space-x-3">
@@ -230,7 +253,7 @@ function App() {
                 {/* Main Content */}
                 <div className="container mx-auto p-6">
                     <Routes>
-                        <Route path="/" element={<Dashboard prices={prices} />} />
+                        <Route path="/" element={<Dashboard prices={prices} signalStatus={signalStatus} />} />
                         <Route path="/login" element={<Login />} />
                         <Route path="/reports" element={<Reports />} />
                         <Route path="/backtest" element={<Backtest />} />
@@ -247,52 +270,39 @@ function App() {
     );
 }
 
-function Dashboard({ prices }) {
-    const [signalStatus, setSignalStatus] = useState(null);
+function Dashboard({ prices, signalStatus }) {
+    // signalStatus is now a dictionary { 'NIFTY': {...}, 'BANKNIFTY': {...} }
 
-    useEffect(() => {
-        const fetchSignal = async () => {
-            try {
-                const res = await axios.get(`${API_URL}/signal-status`);
-                setSignalStatus(res.data);
-            } catch (e) {
-                // minor error
-            }
-        };
-        fetchSignal();
-        const interval = setInterval(fetchSignal, 2000);
-        return () => clearInterval(interval);
-    }, []);
+    const renderSignalCard = (symbol, signal) => {
+        const direction = signal?.direction || 'NONE';
+        const timestamp = signal?.timestamp || '--:--:--';
+        const source = signal?.source || 'Supertrend + RSI + Volume';
+        const targets = signal?.targets || {};
 
-    const direction = signalStatus?.direction || 'NONE';
-    const timestamp = signalStatus?.timestamp || '--:--:--';
-    const source = signalStatus?.source || 'Supertrend + RSI + Volume';
+        let colorClass = 'text-slate-500';
+        let bgClass = 'bg-slate-800/50';
+        if (direction === 'BUY') {
+            colorClass = 'text-green-400';
+            bgClass = 'bg-green-900/20 border-green-900/50';
+        } else if (direction === 'SELL') {
+            colorClass = 'text-red-400';
+            bgClass = 'bg-red-900/20 border-red-900/50';
+        }
 
-    let colorClass = 'text-slate-500';
-    let bgClass = 'bg-slate-800/50';
-    if (direction === 'BUY') {
-        colorClass = 'text-green-400';
-        bgClass = 'bg-green-900/20 border-green-900/50';
-    } else if (direction === 'SELL') {
-        colorClass = 'text-red-400';
-        bgClass = 'bg-red-900/20 border-red-900/50';
-    }
-
-    return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Signals Panel */}
-            <div className="lg:col-span-2 bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
-                <div className="p-6 border-b border-slate-700 flex justify-between items-center">
+        return (
+            <div key={symbol} className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden mb-6 last:mb-0">
+                <div className="p-6 border-b border-slate-700 flex justify-between items-center bg-slate-800/80 backdrop-blur">
                     <h2 className="text-lg font-bold flex items-center text-slate-200">
-                        <Activity className="mr-2 text-blue-400" size={20} /> Live Signal Feed
+                        <Activity className="mr-2 text-blue-400" size={20} /> {symbol} Signal Feed
                     </h2>
                     <span className="text-xs text-slate-500 flex items-center">
                         <span className="w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></span>
-                        Scanning Market
+                        Scanning
                     </span>
                 </div>
                 <div className="p-8">
                     <div className={`rounded-xl border border-dashed p-8 flex flex-col items-center justify-center transition-all ${bgClass} ${direction !== 'NONE' ? 'border-solid border-2' : 'border-slate-800'}`}>
+
                         <div className="w-full flex justify-between items-start mb-2 px-4">
                             <div className="flex flex-col items-start">
                                 <span className="text-[10px] uppercase font-bold tracking-widest text-slate-500">Signal Source</span>
@@ -304,6 +314,45 @@ function Dashboard({ prices }) {
                             </div>
                         </div>
 
+                        {/* Target Range Display */}
+                        {targets && targets.current > 0 && (
+                            <div className="my-6 w-full px-8">
+                                <div className="bg-slate-900/40 rounded-lg p-4 border border-slate-700/50 flex justify-between items-center relative overflow-hidden">
+
+                                    {/* Left: Support (S1) */}
+                                    <div className="text-center z-10 flex flex-col">
+                                        <span className="text-[10px] text-slate-500 uppercase font-bold block mb-1">Support (S1)</span>
+                                        <span className="text-xl font-mono font-bold text-red-400">
+                                            {targets.s1?.toFixed(0) || '--'}
+                                        </span>
+                                        <span className="text-[9px] text-slate-600 mt-1">S2: {targets.s2?.toFixed(0)}</span>
+                                    </div>
+
+                                    {/* Center: Pivot & Current */}
+                                    <div className="flex flex-col items-center z-10">
+                                        <span className="text-[9px] text-slate-500 uppercase tracking-widest mb-1">Pivot Point</span>
+                                        <span className="text-lg font-mono font-bold text-slate-300 mb-2">{targets.pivot?.toFixed(0)}</span>
+
+                                        <div className="h-1 w-24 bg-slate-700 rounded-full relative">
+                                            <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-blue-500 rounded-full shadow-lg shadow-blue-500/50"></div>
+                                        </div>
+                                        <span className="text-xs font-mono font-medium text-blue-300 mt-1">
+                                            LTP: {targets.current.toFixed(0)}
+                                        </span>
+                                    </div>
+
+                                    {/* Right: Resistance (R1) */}
+                                    <div className="text-center z-10 flex flex-col">
+                                        <span className="text-[10px] text-slate-500 uppercase font-bold block mb-1">Resist (R1)</span>
+                                        <span className="text-xl font-mono font-bold text-green-400">
+                                            {targets.r1?.toFixed(0) || '--'}
+                                        </span>
+                                        <span className="text-[9px] text-slate-600 mt-1">R2: {targets.r2?.toFixed(0)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
                         <div className="my-8 text-center">
                             <span className="text-xs uppercase font-bold tracking-widest text-slate-600 mb-2 block">Current Direction</span>
                             <div className={`text-6xl font-black tracking-tighter ${colorClass}`}>
@@ -311,24 +360,25 @@ function Dashboard({ prices }) {
                             </div>
                         </div>
 
-                        {signalStatus?.details && (direction !== 'NONE') && (
+                        {signal?.details && (direction !== 'NONE') && (
                             <div className="w-full grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-slate-700/50">
+                                {/* ... Details logic same as before ... */}
                                 <div className="text-center">
                                     <span className="text-[10px] text-slate-500 uppercase">RSI</span>
                                     <div className="font-mono font-bold text-slate-300">
-                                        {signalStatus.details.rsi_filter?.rsi?.toFixed(2) || '---'}
+                                        {signal.details.rsi_filter?.rsi?.toFixed(2) || '---'}
                                     </div>
                                 </div>
                                 <div className="text-center">
                                     <span className="text-[10px] text-slate-500 uppercase">Trend</span>
                                     <div className="font-mono font-bold text-slate-300">
-                                        {signalStatus.details.trend_alignment?.status || '---'}
+                                        {signal.details.trend_alignment?.status || '---'}
                                     </div>
                                 </div>
                                 <div className="text-center">
                                     <span className="text-[10px] text-slate-500 uppercase">Volume</span>
                                     <div className="font-mono font-bold text-slate-300">
-                                        {signalStatus.details.volume_expansion?.status || '---'}
+                                        {signal.details.volume_expansion?.status || '---'}
                                     </div>
                                 </div>
                             </div>
@@ -340,9 +390,26 @@ function Dashboard({ prices }) {
                     </div>
                 </div>
             </div>
+        );
+    };
+
+    const hasSignals = signalStatus && Object.keys(signalStatus).length > 0;
+
+    return (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            {/* Signals Panel Section */}
+            <div className="lg:col-span-2 flex flex-col">
+                {hasSignals ? (
+                    Object.entries(signalStatus).map(([symbol, signal]) => renderSignalCard(symbol, signal))
+                ) : (
+                    <div className="bg-slate-800 rounded-2xl border border-slate-700 p-8 text-center text-slate-500">
+                        Initializing Signal Feed...
+                    </div>
+                )}
+            </div>
 
             {/* Positions Panel */}
-            <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden flex flex-col">
+            <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden flex flex-col h-fit sticky top-8">
                 <div className="p-6 border-b border-slate-700">
                     <h2 className="text-lg font-bold flex items-center text-slate-200">
                         <Settings className="mr-2 text-purple-400" size={20} /> Active Positions
@@ -377,6 +444,7 @@ function Dashboard({ prices }) {
     );
 }
 
+// Backtest component remains unchanged...
 function Backtest() {
     const [loading, setLoading] = useState(false);
     const [results, setResults] = useState(null);

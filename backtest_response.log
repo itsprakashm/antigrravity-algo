@@ -2257,3 +2257,159 @@ BACKTEST RUN: 2026-01-04T18:08:22.670233
 }
 ====================================================================================================
 
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:58:36.884466
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:58:36.190458",
+  "request": {
+    "start_date": "2025-12-26",
+    "end_date": "2025-12-26",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2025-12-26 to 2025-12-26",
+    "Futures token found: None",
+    "Using fallback Index token: 99926000",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "99926000",
+      "start_date": "2025-12-26",
+      "end_date": "2025-12-26",
+      "total_days": 1
+    },
+    {
+      "date": "2025-12-26",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-26"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:58:45.172849
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:58:44.765511",
+  "request": {
+    "start_date": "2025-12-26",
+    "end_date": "2025-12-27",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2025-12-26 to 2025-12-27",
+    "Futures token found: None",
+    "Using fallback Index token: 99926000",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "99926000",
+      "start_date": "2025-12-26",
+      "end_date": "2025-12-27",
+      "total_days": 1
+    },
+    {
+      "date": "2025-12-26",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-26"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+
+====================================================================================================
+BACKTEST RUN: 2026-01-04T23:58:50.323617
+====================================================================================================
+{
+  "timestamp": "2026-01-04T23:58:49.168862",
+  "request": {
+    "start_date": "2025-12-28",
+    "end_date": "2026-01-04",
+    "symbol": "NIFTY"
+  },
+  "steps": [
+    "Request received: NIFTY from 2025-12-28 to 2026-01-04",
+    "Futures token found: None",
+    "Using fallback Index token: 99926000",
+    "Starting backtest execution...",
+    "Backtest completed. Trades: 0"
+  ],
+  "trades": [],
+  "detailed_execution": [
+    {
+      "event": "backtest_started",
+      "symbol": "NIFTY",
+      "token": "99926000",
+      "start_date": "2025-12-28",
+      "end_date": "2026-01-04",
+      "total_days": 5
+    },
+    {
+      "date": "2025-12-29",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-29"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-30",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-30"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-31",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2025-12-31"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-01",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-01"
+        }
+      ]
+    },
+    {
+      "date": "2026-01-02",
+      "events": [
+        {
+          "event": "no_data",
+          "message": "No historical data available for 2026-01-02"
+        }
+      ]
+    }
+  ]
+}
+====================================================================================================
+

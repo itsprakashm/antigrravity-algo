@@ -243,3 +243,26 @@ class StrategyEngine:
 
     def get_atm_strike(self, spot_price, step=50):
         return round(spot_price / step) * step
+
+    def calculate_pivot_points(self, high, low, close):
+        """
+        Calculate Standard Pivot Points (P, R1, S1, R2, S2).
+        Returns: dict with keys 'pp', 'r1', 's1', 'r2', 's2'
+        """
+        try:
+            pp = (high + low + close) / 3
+            r1 = (2 * pp) - low
+            s1 = (2 * pp) - high
+            r2 = pp + (high - low)
+            s2 = pp - (high - low)
+            
+            return {
+                'pp': pp,
+                'r1': r1,
+                's1': s1,
+                'r2': r2,
+                's2': s2
+            }
+        except Exception as e:
+            logger.error(f"Pivot Calc Error: {e}")
+            return {'pp': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
