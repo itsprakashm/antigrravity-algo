@@ -9,6 +9,9 @@ __pycache__/
 venv/
 env/
 .env
+**/.env
+.env.*
+**/.env.*
 .pytest_cache/
 
 # Node / Frontend
@@ -19,10 +22,16 @@ frontend/.env.local
 
 # Database & Logs
 *.db
+*.sqlite
 *.sqlite3
 instance/
+**/instance/
 logs/
+**/logs/
 *.log
+**/*.log
+angel_tokens.json
+**/angel_tokens.json
 
 # IDEs
 .vscode/

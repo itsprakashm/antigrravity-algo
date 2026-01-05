@@ -21,12 +21,12 @@ class Config:
     
     # Telegram Notifications
     TELEGRAM_BOT_TOKEN = "8138489350:AAFbDl7VPsTAUSq0d4bqri2sfmpl6Zna7WA"
-    TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '1302892203')
+    TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '-5072154911')
     
     # Trading Config
-    MAX_TRADES_PER_DAY = 2
-    MAX_LOSS_PER_DAY = 2000 # INR
-    RISK_PER_TRADE = 1000 # INR
+    MAX_TRADES_PER_DAY = 3
+    MAX_LOSS_PER_DAY = 5000 # INR
+    RISK_PER_TRADE = 4000 # INR
     
     # Instruments
     INSTRUMENTS = {
