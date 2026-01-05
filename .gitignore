@@ -36,3 +36,6 @@ angel_tokens.json
 # IDEs
 .vscode/
 .idea/
+
+# Backend
+backend/.env

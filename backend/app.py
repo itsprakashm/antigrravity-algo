@@ -391,5 +391,10 @@ if __name__ == '__main__':
     # Start WebSocket Ticker for Live Prices
     # This avoids API rate limits by using the efficient socket feed
     websocket_thread = start_websocket_ticker_thread(angel_auth, socketio, app.config)
+
+    # Start Live Trading Engine
+    live_engine_thread = threading.Thread(target=live_engine.start)
+    live_engine_thread.daemon = True
+    live_engine_thread.start()
         
     socketio.run(app, debug=True, port=5000)
