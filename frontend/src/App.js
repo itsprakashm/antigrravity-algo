@@ -157,6 +157,19 @@ function App() {
         }
     };
 
+    const handleModeChange = async (e) => {
+        const newMode = e.target.value;
+        if (newMode === 'LIVE' && !window.confirm("⚠️ WARNING: Switching to LIVE Trading Mode. Real orders will be placed. Continue?")) {
+            return;
+        }
+        try {
+            await axios.post(`${API_URL}/set-mode`, { mode: newMode });
+            setMode(newMode);
+        } catch (err) {
+            alert("Failed to change mode");
+        }
+    };
+
     return (
         <Router>
             <div className="min-h-screen bg-slate-900 text-slate-100 font-sans selection:bg-blue-500 selection:text-white flex flex-col">
@@ -202,10 +215,19 @@ function App() {
                                 </div>
                             </div>
                         )}
-                        <div className={`px-3 py-1 rounded-full text-xs font-bold tracking-wider border flex items-center space-x-2 ${mode === 'LIVE' ? 'bg-red-950 text-red-400 border-red-900' : 'bg-emerald-950 text-emerald-400 border-emerald-900'
+                        <div className={`relative px-3 py-1 rounded-full text-xs font-bold tracking-wider border flex items-center space-x-2 transition-colors ${mode === 'LIVE' ? 'bg-red-950 text-red-400 border-red-900 hover:bg-red-900' : 'bg-emerald-950 text-emerald-400 border-emerald-900 hover:bg-emerald-900'
                             }`}>
                             <div className={`w-2 h-2 rounded-full animate-pulse ${mode === 'LIVE' ? 'bg-red-500' : 'bg-emerald-500'}`}></div>
-                            <span>{mode} MODE</span>
+                            <select
+                                value={mode}
+                                onChange={handleModeChange}
+                                className="bg-transparent outline-none appearance-none cursor-pointer uppercase font-bold pr-4 z-10"
+                                style={{ color: 'inherit' }}
+                            >
+                                <option value="PAPER" className="bg-slate-900 text-emerald-400">PAPER MODE</option>
+                                <option value="LIVE" className="bg-slate-900 text-red-400">LIVE MODE</option>
+                            </select>
+                            {/* Chevron for indication visually overlayed or just implicit by cursor */}
                         </div>
 
                         <div className="flex items-center text-xs text-slate-500">
