@@ -79,6 +79,49 @@ def get_signal_status():
     """Get the latest signal check result for dashboard"""
     return jsonify(live_engine.get_signal_state())
 
+@app.route('/positions', methods=['GET'])
+def get_current_positions():
+    """Get all open positions for dashboard (Active Positions Panel)"""
+    try:
+        # Fetch trades with status OPEN
+        open_trades = TradeInfo.query.filter_by(status='OPEN').all()
+        
+        # Calculate P&L for each trade (if LTP available? or just list them)
+        # For simplicity, we just list them. live_engine calculates P&L monitoring.
+        
+        trades_list = []
+        today_pnl = 0 # Placeholder, ideally we sum closed trades for today
+        
+        for t in open_trades:
+            trades_list.append({
+                'id': t.id,
+                'symbol': t.symbol,
+                'trading_symbol': t.trading_symbol,
+                'qty': t.qty,
+                'entry_price': t.entry_price,
+                'ltp': 0, # We'd need to fetch live LTP here or store it
+                'pnl': 0, # Calculated on frontend or live engine
+                'sl': t.stop_loss,
+                'target': t.target
+            })
+
+        # Calculate Realized P&L for Today
+        today = datetime.now().date()
+        closed_trades = TradeInfo.query.filter(
+            TradeInfo.status == 'CLOSED',
+            TradeInfo.date == today
+        ).all()
+        
+        realized_pnl = sum([t.pnl if t.pnl else 0 for t in closed_trades])
+
+        return jsonify({
+            'positions': trades_list,
+            'today_pnl': realized_pnl
+        })
+    except Exception as e:
+        logger.error(f"Positions Fetch Error: {e}")
+        return jsonify({'positions': [], 'today_pnl': 0, 'error': str(e)})
+
 # -------------------------------------------------------------------
 # PHASE 1: OPTION GREEKS HEALTH CHECK API
 # -------------------------------------------------------------------

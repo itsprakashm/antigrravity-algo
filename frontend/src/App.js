@@ -1,13 +1,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
-import { Activity, Settings, Database, Play, Pause, RefreshCw, LogIn, Download, Wifi, WifiOff, FileText } from 'lucide-react';
+import { Activity, Settings, Database, Play, Pause, RefreshCw, LogIn, Download, Wifi, WifiOff, FileText, Compass } from 'lucide-react';
 import axios from 'axios';
 import io from 'socket.io-client';
 import Login from './Login';
 import Reports from './Reports';
-
-
 import MarketTrend from './MarketTrend';
 
 const API_URL = 'http://localhost:5000';
@@ -63,10 +61,6 @@ function App() {
                 console.warn('⚠️ Invalid price data:', data);
             }
         });
-
-
-
-        // Health Check & Profile Fetch moved to separate effect to handle isDownloading dependency
 
         // Cleanup function
         return () => {
@@ -129,8 +123,6 @@ function App() {
         const interval = setInterval(fetchSignal, 2000);
         return () => clearInterval(interval);
     }, []);
-
-
 
     const handleDownload = async () => {
         setIsDownloading(true);
@@ -295,11 +287,36 @@ function App() {
 function Dashboard({ prices, signalStatus }) {
     // signalStatus is now a dictionary { 'NIFTY': {...}, 'BANKNIFTY': {...} }
 
+    // State for Positions
+    const [positions, setPositions] = useState([]);
+    const [totalPnL, setTotalPnL] = useState(0);
+
+    // Fetch Positions Periodic
+    useEffect(() => {
+        const fetchPositions = async () => {
+            try {
+                // In PROD, use actual backend URL or relative path if proxy setup
+                const res = await axios.get(`${API_URL}/positions`);
+                if (res.status === 200 && res.data.positions) {
+                    setPositions(res.data.positions);
+                    setTotalPnL(res.data.today_pnl || 0);
+                }
+            } catch (e) {
+                console.error("Positions Fetch Error", e);
+            }
+        };
+
+        fetchPositions();
+        const interval = setInterval(fetchPositions, 5000);
+        return () => clearInterval(interval);
+    }, []);
+
     const renderSignalCard = (symbol, signal) => {
         const direction = signal?.direction || 'NONE';
         const timestamp = signal?.timestamp || '--:--:--';
         const source = signal?.source || 'Supertrend + RSI + Volume';
         const targets = signal?.targets || {};
+        const recommendation = signal?.recommendation;
 
         let colorClass = 'text-slate-500';
         let bgClass = 'bg-slate-800/50';
@@ -318,8 +335,8 @@ function Dashboard({ prices, signalStatus }) {
                         <Activity className="mr-2 text-blue-400" size={20} /> {symbol} Signal Feed
                     </h2>
                     <span className="text-xs text-slate-500 flex items-center">
-                        <span className="w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></span>
-                        Scanning
+                        <span className={`w-2 h-2 ${direction !== 'NONE' ? 'bg-green-500' : 'bg-slate-500'} rounded-full mr-2 animate-pulse`}></span>
+                        {direction !== 'NONE' ? 'Signal Active' : 'Scanning'}
                     </span>
                 </div>
                 <div className="p-8">
@@ -335,6 +352,22 @@ function Dashboard({ prices, signalStatus }) {
                                 <span className="font-mono text-sm text-slate-400">{timestamp}</span>
                             </div>
                         </div>
+
+                        {/* Trade Recommendation Alert */}
+                        {direction !== 'NONE' && recommendation && (
+                            <div className="w-full my-4 bg-blue-900/30 border border-blue-500/30 rounded-lg p-4 flex items-center justify-between shadow-lg">
+                                <div>
+                                    <span className="text-[10px] text-blue-400 uppercase font-bold block mb-1">Trade Recommendation</span>
+                                    <span className="text-xl font-mono font-bold text-white tracking-tight">{recommendation.instrument}</span>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-[10px] text-slate-400 block mb-1">Strike Selection</span>
+                                    <span className="text-sm font-mono text-slate-200 bg-slate-700 px-2 py-1 rounded">
+                                        {recommendation.strike} {recommendation.type}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Target Range Display */}
                         {targets && targets.current > 0 && (
@@ -382,26 +415,35 @@ function Dashboard({ prices, signalStatus }) {
                             </div>
                         </div>
 
-                        {signal?.details && (direction !== 'NONE') && (
+
+                        {signal?.details && (
                             <div className="w-full grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-slate-700/50">
-                                {/* ... Details logic same as before ... */}
                                 <div className="text-center">
                                     <span className="text-[10px] text-slate-500 uppercase">RSI</span>
                                     <div className="font-mono font-bold text-slate-300">
                                         {signal.details.rsi_filter?.rsi?.toFixed(2) || '---'}
                                     </div>
+                                    <span className="text-[9px] text-slate-500">
+                                        {signal.details.rsi_filter?.rsistatus || 'Neutral'}
+                                    </span>
                                 </div>
                                 <div className="text-center">
-                                    <span className="text-[10px] text-slate-500 uppercase">Trend</span>
-                                    <div className="font-mono font-bold text-slate-300">
-                                        {signal.details.trend_alignment?.status || '---'}
+                                    <span className="text-[10px] text-slate-500 uppercase">Trend (15m)</span>
+                                    <div className={`font-mono font-bold ${signal.details.trend_alignment?.['15m'] === 'BULL' ? 'text-green-400' : 'text-red-400'}`}>
+                                        {signal.details.trend_alignment?.['15m'] || '---'}
                                     </div>
+                                    <span className="text-[9px] text-slate-500">
+                                        Status: {signal.details.trend_alignment?.status}
+                                    </span>
                                 </div>
                                 <div className="text-center">
                                     <span className="text-[10px] text-slate-500 uppercase">Volume</span>
                                     <div className="font-mono font-bold text-slate-300">
-                                        {signal.details.volume_expansion?.status || '---'}
+                                        {signal.details.volume_expansion?.volume?.toFixed(0) || '---'}
                                     </div>
+                                    <span className={`text-[9px] ${signal.details.volume_expansion?.status === 'PASS' ? 'text-green-500' : 'text-orange-500'}`}>
+                                        {signal.details.volume_expansion?.status === 'PASS' ? 'High Vol' : 'Low Vol'}
+                                    </span>
                                 </div>
                             </div>
                         )}
@@ -430,35 +472,169 @@ function Dashboard({ prices, signalStatus }) {
                 )}
             </div>
 
-            {/* Positions Panel */}
-            <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden flex flex-col h-fit sticky top-8">
-                <div className="p-6 border-b border-slate-700">
-                    <h2 className="text-lg font-bold flex items-center text-slate-200">
-                        <Settings className="mr-2 text-purple-400" size={20} /> Active Positions
-                    </h2>
+            {/* Right Panel: Trade Guide & Positions */}
+            <div className="flex flex-col gap-6 h-fit sticky top-8">
+
+                {/* Live Trade Assistant (GUIDE) */}
+                <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+                    <div className="p-6 border-b border-slate-700 bg-gradient-to-r from-slate-800 to-slate-900">
+                        <h2 className="text-lg font-bold flex items-center text-slate-200">
+                            <Compass className="mr-2 text-yellow-400" size={20} /> Live Trade Guide
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-1">Real-time setup monitoring</p>
+                    </div>
+                    <div className="p-4 space-y-4">
+                        {signalStatus && Object.entries(signalStatus).map(([symbol, signal]) => {
+                            const rec = signal.recommendation;
+                            const isBuy = rec?.action === 'BUY';
+                            const actionColor = isBuy ? 'text-green-400' : 'text-blue-400';
+                            const borderColor = isBuy ? 'border-green-500/50' : 'border-slate-600';
+                            const bgColor = isBuy ? 'bg-green-900/10' : 'bg-slate-700/30';
+
+                            return (
+                                <div key={symbol} className={`rounded-xl border ${borderColor} ${bgColor} p-4 transition-all relative overflow-hidden`}>
+                                    {isBuy && <div className="absolute top-0 right-0 bg-green-500 text-black text-[10px] font-bold px-2 py-0.5 rounded-bl">EXECUTE</div>}
+
+                                    <div className="flex justify-between items-center mb-2">
+                                        <span className="font-bold text-slate-200">{symbol}</span>
+                                        <span className={`text-xs font-bold px-2 py-0.5 rounded border ${isBuy ? 'bg-green-500/20 border-green-500 text-green-400' : 'bg-slate-600/30 border-slate-500 text-slate-400'}`}>
+                                            {rec?.action || 'WAIT'}
+                                        </span>
+                                    </div>
+
+                                    {rec ? (
+                                        <div className="space-y-3">
+                                            <div className="flex justify-between items-end">
+                                                <div className="flex flex-col">
+                                                    <span className="text-[10px] text-slate-500 uppercase">Instrument</span>
+                                                    <span className="text-sm font-mono font-medium text-blue-300">{rec.instrument}</span>
+                                                </div>
+                                            </div>
+
+                                            {/* Tabular Condition View */}
+                                            <div className="bg-slate-900/50 rounded-lg p-3">
+                                                <table className="w-full text-xs">
+                                                    <thead>
+                                                        <tr className="text-slate-500 border-b border-slate-700/50">
+                                                            <th className="text-left py-1 font-medium">Metric</th>
+                                                            <th className="text-right py-1 font-medium">Current</th>
+                                                            <th className="text-right py-1 font-medium">Waiting For</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {/* Trend */}
+                                                        <tr className="border-b border-slate-800/50">
+                                                            <td className="py-2 text-slate-400">Trend (15m)</td>
+                                                            <td className={`py-2 text-right font-bold ${signal.details?.trend_alignment?.['15m'] === 'BULL' ? 'text-green-400' : 'text-red-400'}`}>
+                                                                {signal.details?.trend_alignment?.['15m'] || '--'}
+                                                            </td>
+                                                            <td className="py-2 text-right text-slate-500">BULL</td>
+                                                        </tr>
+                                                        {/* RSI */}
+                                                        <tr className="border-b border-slate-800/50">
+                                                            <td className="py-2 text-slate-400">RSI Mom.</td>
+                                                            <td className={`py-2 text-right font-bold ${signal.details?.rsi_filter?.rsistatus === 'Bullish' ? 'text-green-400' : 'text-orange-400'}`}>
+                                                                {signal.details?.rsi_filter?.rsi?.toFixed(1) || '--'}
+                                                            </td>
+                                                            <td className="py-2 text-right text-slate-500">&gt; 60</td>
+                                                        </tr>
+                                                        {/* Volume */}
+                                                        <tr className="border-b border-slate-800/50">
+                                                            <td className="py-2 text-slate-400">Volume</td>
+                                                            <td className={`py-2 text-right font-bold ${signal.details?.volume_expansion?.status === 'PASS' ? 'text-green-400' : 'text-orange-400'}`}>
+                                                                {signal.details?.volume_expansion?.status === 'PASS' ? 'High' : 'Low'}
+                                                            </td>
+                                                            <td className="py-2 text-right text-slate-500">High</td>
+                                                        </tr>
+                                                    </tbody>
+                                                </table>
+
+                                                {/* Hinglish Guidance */}
+                                                {rec.guidance && (
+                                                    <div className="mt-3 p-2 bg-blue-900/20 border border-blue-800/30 rounded text-xs text-blue-200">
+                                                        <span className="font-bold text-blue-400 block mb-1 text-[10px] uppercase tracking-wider">AI Assistant Suggestion</span>
+                                                        "{rec.guidance}"
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-700/50">
+                                                <div>
+                                                    <span className="text-[10px] text-slate-500 uppercase block">Entry Zone</span>
+                                                    <span className="text-xs font-mono text-slate-200">
+                                                        {isBuy ? 'AT MARKET (CMP)' : `Wait for Signal`}
+                                                    </span>
+                                                </div>
+                                                <div className="text-right">
+                                                    <span className="text-[10px] text-slate-500 uppercase block">Est. Stop Loss</span>
+                                                    <span className="text-xs font-mono text-red-400">
+                                                        ~ ₹{(rec.signal_price * 0.998).toFixed(0)} (Fut)
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="text-center py-2 text-xs text-slate-500 italic">
+                                            Calculating ATM strikes...
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
                 </div>
-                <div className="flex-1 overflow-auto">
-                    <table className="w-full text-left text-sm text-slate-400">
-                        <thead className="bg-slate-900/50 text-slate-500 font-medium uppercase text-xs">
-                            <tr>
-                                <th className="px-6 py-4">Symbol</th>
-                                <th className="px-6 py-4">Qty</th>
-                                <th className="px-6 py-4">P&L</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td colSpan="3" className="px-6 py-12 text-center text-slate-600">
-                                    No open positions
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div className="p-4 bg-slate-900/30 border-t border-slate-700">
-                    <div className="flex justify-between items-center text-sm">
-                        <span className="text-slate-500">Today's P&L</span>
-                        <span className="font-mono font-bold text-slate-200">₹0.00</span>
+
+                {/* Positions Panel */}
+                <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden flex flex-col">
+                    <div className="p-6 border-b border-slate-700">
+                        <h2 className="text-lg font-bold flex items-center text-slate-200">
+                            <Settings className="mr-2 text-purple-400" size={20} /> Active Positions
+                        </h2>
+                    </div>
+                    <div className="flex-1 overflow-auto max-h-[300px]">
+                        <table className="w-full text-left text-sm text-slate-400">
+                            <thead className="bg-slate-900/50 text-slate-500 font-medium uppercase text-xs">
+                                <tr>
+                                    <th className="px-6 py-4">Symbol</th>
+                                    <th className="px-6 py-4">Entry</th>
+                                    <th className="px-6 py-4 text-right">Target / SL</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {positions.length > 0 ? (
+                                    positions.map((pos) => (
+                                        <tr key={pos.id} className="border-b border-slate-700/50 last:border-0 hover:bg-slate-700/30 transition">
+                                            <td className="px-6 py-4">
+                                                <span className="block font-bold text-slate-200">{pos.trading_symbol}</span>
+                                                <span className="text-xs text-slate-500">{pos.symbol} • {pos.qty} Qty</span>
+                                            </td>
+                                            <td className="px-6 py-4 font-mono text-slate-300">
+                                                ₹{pos.entry_price}
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono">
+                                                <span className="block text-green-400">T: {pos.target}</span>
+                                                <span className="block text-red-400">SL: {pos.stop_loss || pos.sl || '0'}</span>
+                                            </td>
+                                        </tr>
+                                    ))
+                                ) : (
+                                    <tr>
+                                        <td colSpan="3" className="px-6 py-12 text-center text-slate-600">
+                                            No open positions
+                                            <span className="block text-xs mt-2 text-slate-700">Active trades will appear here automatically</span>
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div className="p-4 bg-slate-900/30 border-t border-slate-700">
+                        <div className="flex justify-between items-center text-sm">
+                            <span className="text-slate-500">Today's Realized P&L</span>
+                            <span className={`font-mono font-bold ${totalPnL >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                {totalPnL >= 0 ? '+' : ''}{parseFloat(totalPnL).toFixed(2)}
+                            </span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -466,7 +642,6 @@ function Dashboard({ prices, signalStatus }) {
     );
 }
 
-// Backtest component remains unchanged...
 function Backtest() {
     const [loading, setLoading] = useState(false);
     const [results, setResults] = useState(null);
@@ -692,14 +867,12 @@ function Backtest() {
                                             <td className={`px-6 py-4 font-bold ${t.side === 'BUY' ? 'text-blue-400' : 'text-orange-400'}`}>{t.side}</td>
                                             <td className="px-6 py-4 font-mono text-slate-300">₹{t.entry.toFixed(2)}</td>
                                             <td className="px-6 py-4 font-mono text-slate-300">₹{t.exit.toFixed(2)}</td>
-                                            <td className={`px-6 py-4 font-mono font-bold ${t.pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                                ₹{t.pnl.toFixed(2)}
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <span className="text-xs uppercase tracking-wider bg-slate-800 px-2 py-1 rounded border border-slate-700">
-                                                    {t.reason}
+                                            <td className="px-6 py-4 font-mono font-bold">
+                                                <span className={t.pnl >= 0 ? 'text-green-400' : 'text-red-400'}>
+                                                    {t.pnl >= 0 ? '+' : ''}₹{t.pnl.toFixed(2)}
                                                 </span>
                                             </td>
+                                            <td className="px-6 py-4 text-xs text-slate-500">{t.reason}</td>
                                         </tr>
                                     ))}
                                 </tbody>

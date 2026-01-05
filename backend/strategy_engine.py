@@ -123,9 +123,6 @@ class StrategyEngine:
                 'status': 'PASS' if trend_5m == trend_15m else 'FAIL'
             }
             
-            if trend_5m != trend_15m:
-                return None, reasons
-                
             # 2. Volume Expansion (Current Volume > SMA 20)
             vol = last_5m['volume']
             vol_sma = last_5m['vol_sma']
@@ -135,9 +132,6 @@ class StrategyEngine:
                 'vol_sma': float(vol_sma),
                 'status': 'PASS' if vol > vol_sma else 'FAIL'
             }
-            
-            if vol <= vol_sma:
-                return None, reasons
 
             # 3. RSI Filter (Avoid 70 / 30 zones)
             rsi = last_5m['rsi']
@@ -146,13 +140,15 @@ class StrategyEngine:
                 'status': 'PASS' if 30 < rsi < 70 else 'FAIL'
             }
             
-            if trend_5m == 1: # Bullish
-                if 30 < rsi < 70:
-                    return 'BUY', reasons
-            
-            elif trend_5m == -1: # Bearish
-                if 30 < rsi < 70:
-                    return 'SELL', reasons
+            # Final Signal Decision
+            if trend_5m == trend_15m:
+                if vol > vol_sma:
+                    if trend_5m == 1: # Bullish
+                        if 30 < rsi < 70:
+                            return 'BUY', reasons
+                    elif trend_5m == -1: # Bearish
+                        if 30 < rsi < 70:
+                            return 'SELL', reasons
                         
             return None, reasons
         except Exception as e:

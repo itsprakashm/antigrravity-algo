@@ -218,11 +218,79 @@ class LiveTradingEngine:
             logger.error(f"Pivot Fetch Error: {e}")
             pivots = {'pp': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
 
+        
+        
+        # Calculate Trade Recommendation (What to buy?) - ALWAYS CALCULATE (WATCH MODE)
+        recommendation = None
+        try:
+            # Determine SENTIMENT for Watchlist (If no signal, default based on Trend or just ATM Call)
+            # Default to Call (CE) for Watchlist if neutral, or based on 15m trend
+            watch_bias = 'CE'
+            if reasons.get('trend_alignment', {}).get('15m') == 'BEAR':
+                watch_bias = 'PE'
+            
+            # Use SIGNAL direction if available, else usage Watch Bias
+            trade_direction = signal if signal else ('SELL' if watch_bias == 'PE' else 'BUY')
+            
+            # Select Strike (ATM)
+            strike = self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
+            opt_type = 'CE' if trade_direction == 'BUY' else 'PE'
+            expiry = self.get_current_expiry(symbol, now.date())
+            
+            # Determine Guidance Message (Hinglish)
+            guidance_msg = []
+            
+            # Trend Check
+            trend_status = reasons.get('trend_alignment', {}).get('15m')
+            if trend_status == 'BULL':
+                guidance_msg.append("Trend Bullish hai.")
+            elif trend_status == 'BEAR':
+                guidance_msg.append("Trend Bearish hai.")
+            else:
+                guidance_msg.append("Trend Clear nahi hai.")
+
+            # RSI Check
+            rsi_data = reasons.get('rsi_filter', {}).get('rsi')
+            rsi_val = float(rsi_data) if rsi_data is not None else 50.0
+            
+            if rsi_val > 60:
+                guidance_msg.append(f"Momentum Strong hai ({rsi_val:.1f} > 60).")
+            elif rsi_val < 40:
+                guidance_msg.append(f"Momentum Weak hai ({rsi_val:.1f} < 40).")
+            else:
+                guidance_msg.append(f"Momentum Flat hai ({rsi_val:.1f}).")
+
+            # Final Advice
+            if signal:
+                final_advice = "✅ Setup Clear hai. Trade le sakte ho!"
+            elif trend_status == 'BULL' and rsi_val < 60:
+                final_advice = "⏳ Trend Bullish hai par Momentum missing hai. Wait for RSI > 60."
+            elif trend_status == 'BULL' and reasons.get('volume_expansion', {}).get('status') == 'FAIL':
+                final_advice = "⚠️ Trend sahi hai par Volume kam hai. Trap ho sakta hai."
+            elif trend_status == 'BEAR' and rsi_val > 40:
+                final_advice = "⏳ Trend Bearish hai par Selling Momentum slow hai. Wait for RSI < 40."
+            else:
+                final_advice = "✋ Market confused hai. Abhi wait karna behtar hai."
+
+            recommendation = {
+                'instrument': f"{symbol} {expiry} {strike} {opt_type}",
+                'strike': strike,
+                'type': opt_type,
+                'expiry': expiry,
+                'action': 'BUY' if signal else 'WATCH', # New Field
+                'entry_price': 'CMP', # Will be refined in frontend
+                'signal_price': current_futures_price,
+                'guidance': " ".join(guidance_msg) + " " + final_advice
+            }
+        except Exception as e:
+            logger.error(f"Recommendation Error: {e}")
+
         self.signals[symbol] = {
             'direction': signal if signal else 'NONE',
             'source': 'Supertrend + RSI + Volume',
             'timestamp': now.strftime("%H:%M:%S"),
             'details': reasons,
+            'recommendation': recommendation,
             'targets': {
                 'current': current_futures_price,
                 'pivot': pivots['pp'],
@@ -248,10 +316,10 @@ class LiveTradingEngine:
         if signal:
             logger.info(f"✅ SIGNAL FOUND: {signal} for {symbol} at {current_futures_price}")
             
-            # Select Strike
-            strike = self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
+            # Use pre-calculated values if available
+            strike = recommendation['strike'] if recommendation else self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
             opt_type = 'CE' if signal == 'BUY' else 'PE'
-            expiry = self.get_current_expiry(symbol, now.date())
+            expiry = recommendation['expiry'] if recommendation else self.get_current_expiry(symbol, now.date())
             
             token, instrument = get_option_token(symbol, expiry, strike, opt_type)
             
