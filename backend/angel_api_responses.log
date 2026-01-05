@@ -293805,3 +293805,225 @@
   }
 }
 ================================================================================
+{
+  "timestamp": "2026-01-05T18:37:34.046650",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "M1103522",
+      "name": "MALLYPALLI SURYA PRABHA",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "bse_fo",
+        "bse_cm"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T18:37:34.562572",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "M1103522",
+      "name": "MALLYPALLI SURYA PRABHA",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "bse_fo",
+        "bse_cm"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T19:21:29.857926",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "M1103522",
+      "name": "MALLYPALLI SURYA PRABHA",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "bse_fo",
+        "bse_cm"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T19:21:30.395886",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "M1103522",
+      "name": "MALLYPALLI SURYA PRABHA",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "bse_fo",
+        "bse_cm"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T19:32:10.120457",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T19:32:10.878253",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "success": false,
+    "message": "Invalid Token",
+    "errorCode": "AG8001",
+    "data": ""
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T19:32:34.610741",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "M1103522",
+      "name": "MALLYPALLI SURYA PRABHA",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "bse_fo",
+        "bse_cm"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================
+{
+  "timestamp": "2026-01-05T19:32:35.328957",
+  "api": "Angel One - getProfile",
+  "request": {},
+  "response": {
+    "status": true,
+    "message": "SUCCESS",
+    "errorcode": "",
+    "data": {
+      "clientcode": "M1103522",
+      "name": "MALLYPALLI SURYA PRABHA",
+      "email": "",
+      "mobileno": "",
+      "exchanges": [
+        "nse_fo",
+        "nse_cm",
+        "bse_fo",
+        "bse_cm"
+      ],
+      "products": [
+        "MARGIN",
+        "MIS",
+        "NRML",
+        "CNC",
+        "CO",
+        "BO"
+      ],
+      "lastlogintime": "",
+      "broker": ""
+    }
+  }
+}
+================================================================================

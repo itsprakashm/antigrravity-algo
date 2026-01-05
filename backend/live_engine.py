@@ -23,6 +23,10 @@ class LiveTradingEngine:
         
         # Initialize default state for both instruments
         self.signals = {}
+        # Initialize default state for snapshots (Signal Explanation)
+        self.snapshot_history = {}
+        self.latest_snapshot = {}
+        
         for loop_sym in ['NIFTY', 'BANKNIFTY']:
             self.signals[loop_sym] = {
                 'direction': 'NONE',
@@ -31,9 +35,126 @@ class LiveTradingEngine:
                 'details': {},
                 'targets': {'current': 0, 'pivot': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
             }
+            
+            initial_snap = {
+                "timestamp": None,
+                "instrument": loop_sym,
+                "marketRegime": "WAITING",
+                "finalDecision": {"signal": "NO_TRADE", "allowed": False, "reason": "Initializing..."},
+                "rules": []
+            }
+            self.snapshot_history[loop_sym] = [initial_snap]
+            self.latest_snapshot[loop_sym] = initial_snap
         
+        self._init_market_state()
+
     def get_signal_state(self):
         return self.signals
+
+    def _init_market_state(self):
+        self.market_state = {} 
+        for sym in ['NIFTY', 'BANKNIFTY']: 
+             self.market_state[sym] = {'adx': 0, 'trend_strength': 'WEAK', 'regime': 'UNKNOWN', 'timestamp': None}
+
+    def get_latest_snapshot(self, symbol):
+        return self.latest_snapshot.get(symbol, {})
+        
+    def get_snapshot_history(self, symbol):
+        """Returns last 50 snapshots for historical review"""
+        return self.snapshot_history.get(symbol, [])
+
+    def _generate_decision_snapshot(self, symbol, now, signal, reasons, total_score=0, delta_score=0, delta_val=0):
+        """
+        Generates standard Decision Snapshot structure.
+        """
+        snapshot = {
+            "timestamp": now.isoformat(),
+            "instrument": symbol,
+            "marketRegime": reasons.get('market_regime', {}).get('status', 'UNKNOWN'),
+            "finalDecision": {
+                "signal": signal if signal else "NO_TRADE",
+                "allowed": True if signal else False,
+                "reason": "Entry criteria met" if signal else "Conditions failed"
+            },
+            "rules": []
+        }
+        
+        # 1. Time Filter (Implicit in handle_signal_check)
+        # If we reached here without returning early, Time is likely PASS unless explicitly flagged
+        cutoff = datetime.strptime("14:30", "%H:%M").time()
+        time_status = "PASS" if now.time() <= cutoff else "FAIL"
+        snapshot['rules'].append({
+            "name": "Time Filter", 
+            "currentValue": now.strftime("%H:%M"),
+            "required": "Before 14:30",
+            "status": time_status
+        })
+
+        # 2. Market Regime
+        regime = reasons.get('market_regime', {})
+        snapshot['rules'].append({
+            "name": "Market Regime",
+            "currentValue": regime.get('status', 'N/A'),
+            "required": "TRENDING",
+            "status": "PASS" if regime.get('status') == 'TRENDING' else "FAIL"
+        })
+        
+        # 3. Supertrend Alignment
+        trend = reasons.get('trend_alignment', {})
+        st_status = trend.get('status', 'N/A')
+        snapshot['rules'].append({
+            "name": "Supertrend Alignment (5m/15m)",
+            "currentValue": f"5m:{trend.get('5m','-')} | 15m:{trend.get('15m','-')}",
+            "required": "MATCH",
+            "status": st_status
+        })
+        
+        # 4. Volume
+        vol = reasons.get('volume_expansion', {})
+        snapshot['rules'].append({
+            "name": "Volume Spike",
+            "currentValue": f"{vol.get('volume',0):.0f} (vs {vol.get('vol_sma',0):.0f})",
+            "required": "> SMA",
+            "status": vol.get('status', 'N/A')
+        })
+        
+        # 5. RSI
+        rsi = reasons.get('rsi_filter', {})
+        snapshot['rules'].append({
+            "name": "RSI Filter",
+            "currentValue": f"{rsi.get('rsi',0):.2f}",
+            "required": "30-70",
+            "status": rsi.get('status', 'N/A')
+        })
+        
+        # 6. Entry Score
+        breakdown = reasons.get('score_breakdown', {})
+        snapshot['rules'].append({
+            "name": "Entry Score (>70)",
+            "currentValue": f"{total_score} (Fut:{breakdown.get('total',0)-delta_score} + D:{delta_score})",
+            "required": "Score >= 70",
+            "status": "PASS" if total_score >= 70 else "FAIL"
+        })
+        
+        # Update Rejection Reason if needed
+        if not signal:
+            # Find first FAIL
+            failed_rules = [r['name'] for r in snapshot['rules'] if r['status'] == 'FAIL']
+            if failed_rules:
+                snapshot['finalDecision']['reason'] = f"Failed: {', '.join(failed_rules)}"
+            elif reasons.get('score_breakdown'): # If score low
+                 snapshot['finalDecision']['reason'] = f"Low Score: {total_score}"
+            elif reasons.get('market_regime', {}).get('status') != 'TRENDING':
+                 snapshot['finalDecision']['reason'] = f"Regime: {reasons.get('market_regime', {}).get('status')}"
+
+        # STORAGE UPDATE
+        self.latest_snapshot[symbol] = snapshot
+        
+        # Append to history (Circular Buffer - Max 50)
+        hist = self.snapshot_history[symbol]
+        hist.append(snapshot)
+        if len(hist) > 50:
+            hist.pop(0) # Remove oldest
 
     def start(self):
         self.running = True
@@ -67,6 +188,52 @@ class LiveTradingEngine:
         for symbol in instruments:
             self.process_instrument(symbol, now)
             
+    def update_market_indicators(self, symbol, now):
+        """
+        Updates shared market state (ADX, Trend Strength) periodically.
+        """
+        try:
+            # Fetch 15m Data for Trend Analysis
+            fut_token, fut_inst = get_current_futures_token(symbol, now.date())
+            if not fut_token: return
+
+            from_date = (now - timedelta(days=5)).strftime('%Y-%m-%d %H:%M')
+            to_date = now.strftime('%Y-%m-%d %H:%M')
+            
+            # Fetch 15m
+            params = {
+                "exchange": fut_inst.exchange,
+                "symboltoken": fut_token,
+                "interval": "FIFTEEN_MINUTE",
+                "fromdate": from_date,
+                "todate": to_date
+            }
+            val = self.auth.get_instance().getCandleData(params)
+            
+            if val and val.get('data'):
+                df_15m = pd.DataFrame(val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
+                df_15m['date'] = pd.to_datetime(df_15m['date'])
+                df_15m.set_index('date', inplace=True)
+                
+                if len(df_15m) > 20: 
+                    # Calculate ADX
+                    adx_series = self.strategy.calculate_adx(df_15m)
+                    current_adx = adx_series.iloc[-1]
+                    
+                    # Determine Strength (Simple Logic)
+                    strength = 'STRONG' if current_adx > 25 else 'WEAK'
+                    
+                    # Update State
+                    self.market_state[symbol] = {
+                        'adx': current_adx,
+                        'trend_strength': strength,
+                        'timestamp': now
+                    }
+                    # logger.info(f"Updated Market State for {symbol}: ADX={current_adx:.2f} ({strength})")
+
+        except Exception as e:
+            logger.error(f"Market Indicator Update Failed ({symbol}): {e}")
+
     def process_instrument(self, symbol, now):
         try:
             with self.app.app_context():
@@ -84,8 +251,14 @@ class LiveTradingEngine:
                 last_check = self.last_signal_check.get(symbol)
                 # Check every minute
                 if not last_check or (now - last_check).total_seconds() >= 60:
-                    if not current_trade: # Only check entries if no open trade
+                    
+                    # Update Indicators (ADX) - Shared requirement
+                    self.update_market_indicators(symbol, now)
+                    
+                    if not current_trade: 
+                        # Only run full signal check logic if NO open trade
                         self.handle_signal_check(symbol, now)
+                        
                     self.last_signal_check[symbol] = now
                     
         except Exception as e:
@@ -111,7 +284,10 @@ class LiveTradingEngine:
             'trailing_sl': trade.trailing_sl
         }
         
-        new_sl = self.strategy.update_trailing_sl(position, current_opt_price)
+        # Dynamic Trailing based on Market Trend
+        trend_strength = self.market_state.get(symbol, {}).get('trend_strength', 'WEAK')
+        
+        new_sl = self.strategy.update_trailing_sl(position, current_opt_price, trend_strength)
         if new_sl and new_sl != trade.trailing_sl:
             trade.trailing_sl = new_sl
             db.session.commit()
@@ -183,10 +359,47 @@ class LiveTradingEngine:
         # Signal Generation
         signal, reasons = self.strategy.check_entry_signal(df_5m, df_15m, symbol)
         
+        # --- PREPARE SNAPSHOT DATA ---
+        delta = 0.5
+        delta_score = 0
+        total_score = reasons.get('futures_score', 0)
+        
+        # If signal is potentially valid (or even if not, to show score), 
+        # we try to get Delta if score breakdown exists
+        if 'score_breakdown' in reasons:
+             # Calculate Delta Score for Snapshot Display
+             try:
+                # OPTIMIZATION: Only fetch Delta from API if there is a valid Signal
+                # This prevents excessive API usage when no trade is imminent.
+                if signal:
+                    # We need expiry for delta
+                    expiry = self.get_current_expiry(symbol, now.date())
+                    
+                    # Improve Delta Accuracy for Snapshot
+                    current_futures = df_5m.iloc[-1]['close']
+                    strike = self.strategy.get_atm_strike(current_futures, Config.INSTRUMENTS[symbol]['strike_step'])
+                    
+                    # Infer Option Type from Trend (Assume entry direction matches trend)
+                    trend_dir = reasons.get('trend_alignment', {}).get('5m', 'BULL') 
+                    opt_type = 'CE' if trend_dir == 'BULL' else 'PE'
+                    
+                    d_val = self.get_option_delta(symbol, expiry, strike, opt_type)
+                    delta = d_val if d_val else 0.5
+                else:
+                    # Default Delta Visualization for No-Signal State (No API Call)
+                    delta = 0.5
+                    
+                delta_score = self.strategy.calculate_delta_score(delta)
+                total_score = reasons.get('futures_score', 0) + delta_score
+             except Exception as e: 
+                pass
+
+        # Generate Snapshot for UI
+        self._generate_decision_snapshot(symbol, now, signal, reasons, total_score, delta_score, delta)
+
         # UPDATE CURRENT SIGNAL STATE (for Dashboard)
         if not signal:
              # Capture why it failed (most likely condition)
-             # Logic to extract failures from reasons dict if needed
              pass
 
 
@@ -256,13 +469,38 @@ class LiveTradingEngine:
             token, instrument = get_option_token(symbol, expiry, strike, opt_type)
             
             if token and instrument:
-                # GREEKS FILTER (Live Only)
-                if not self.execution.is_paper:
-                    delta = self.get_option_delta(symbol, expiry)
-                    if not self.strategy.check_greeks(delta):
-                        logger.info(f"⚠️ Greeks Filter Failed. Delta: {delta}")
-                        return
+                # --- ENTRY SCORE VALIDATION ---
+                # 1. Get Delta (Real or Simulated)
+                delta = 0.5 # Default for Paper/Fallback
+                try:
+                    # Always fetch delta if possible, even for Paper to simulate realistic scoring
+                    d_val = self.get_option_delta(symbol, expiry, strike, opt_type)
+                    if d_val is not None:
+                        delta = d_val
+                except Exception as e:
+                     logger.warning(f"Delta fetch failed: {e}, using 0.5")
+                
+                # 2. Calculate Score
+                delta_score = self.strategy.calculate_delta_score(delta)
+                futures_score = reasons.get('futures_score', 0)
+                total_score = futures_score + delta_score
+                
+                # 3. Log Breakdown
+                if 'score_breakdown' not in reasons:
+                    reasons['score_breakdown'] = {}
+                reasons['score_breakdown']['delta'] = delta_score
+                reasons['score_breakdown']['total'] = total_score
+                
+                logger.info(f"🏆 Entry Score: {total_score}/100 (Fut: {futures_score}, Delta: {delta_score})")
+                
+                # 4. Enforce Threshold
+                if total_score < 70:
+                    logger.info(f"⛔ Trade Rejected: Score {total_score} < 70")
+                    # Update signal status to show rejection
+                    self.signals[symbol]['details']['rejection'] = f"Score {total_score} < 70"
+                    return
 
+                # 5. EXECUTION
                 opt_ltp = self.get_ltp(token, instrument.name)
                 if opt_ltp <= 0:
                     logger.warning("Could not fetch Option LTP. Skipping.")
@@ -305,9 +543,10 @@ class LiveTradingEngine:
             else:
                 logger.error("Token not found in InstrumentMaster")
 
-    def get_option_delta(self, symbol, expiry_date):
+    def get_option_delta(self, symbol, expiry_date, target_strike=None, option_type=None):
         """
         Calls Angel One Option Greek API via AngelAuth.
+        Filters for specific strike and option type if provided.
         """
         try:
             # Format: 26SEP2025
@@ -315,9 +554,25 @@ class LiveTradingEngine:
             res_data = self.auth.get_option_greeks(symbol, expiry_str)
             
             if res_data.get('status') and res_data.get('data'):
-                # The data is a list of greeks. We need ATM or the one near our strike.
-                # For now, return 0.5 as proxy until full selection logic is added.
+                greeks_list = res_data['data']
+                
+                # If target strike provided, find it
+                if target_strike and option_type:
+                    for item in greeks_list:
+                        # Angel strikePrice might be float or str.
+                        item_strike = float(item.get('strikePrice', 0))
+                        item_type = item.get('optionType', '')
+                        
+                        if abs(item_strike - target_strike) < 0.1 and item_type == option_type:
+                            return float(item.get('delta', 0.5))
+                            
+                    # If exact not found, fallback to first or existing logic
+                    logger.warning(f"Exact strike {target_strike} {option_type} not found in Greek Data")
+                    return 0.5
+                
+                # Fallback: Return 0.5 if no target specified (Legacy support)
                 return 0.5 
+                
         except Exception as e:
             logger.error(f"Error fetching option delta: {e}")
         return 0.5 # Default Pass
