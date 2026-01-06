@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
-import { Activity, Settings, Database, Play, Pause, RefreshCw, LogIn, Download, Wifi, WifiOff, FileText } from 'lucide-react';
+import { Activity, Settings, Database, Play, Pause, RefreshCw, LogIn, Download, Wifi, WifiOff, FileText, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import io from 'socket.io-client';
 import Login from './Login';
@@ -9,6 +9,7 @@ import Reports from './Reports';
 
 
 import MarketTrend from './MarketTrend';
+import SignalExplanation from './SignalExplanation';
 
 const API_URL = 'http://localhost:5000';
 
@@ -262,6 +263,9 @@ function App() {
                             <Link to="/" className="flex items-center px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg text-sm font-medium transition">
                                 <Activity size={16} className="mr-2" /> Dashboard
                             </Link>
+                            <Link to="/signal-explanation" className="flex items-center px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg text-sm font-medium transition">
+                                <AlertCircle size={16} className="mr-2" /> Why Trade?
+                            </Link>
                             <Link to="/reports" className="flex items-center px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg text-sm font-medium transition">
                                 <FileText size={16} className="mr-2" /> Reports
                             </Link>
@@ -277,6 +281,7 @@ function App() {
                     <Routes>
                         <Route path="/" element={<Dashboard prices={prices} signalStatus={signalStatus} />} />
                         <Route path="/login" element={<Login />} />
+                        <Route path="/signal-explanation" element={<SignalExplanation />} />
                         <Route path="/reports" element={<Reports />} />
                         <Route path="/backtest" element={<Backtest />} />
                     </Routes>

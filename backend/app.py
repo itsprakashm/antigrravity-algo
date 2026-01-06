@@ -79,6 +79,18 @@ def get_signal_status():
     """Get the latest signal check result for dashboard"""
     return jsonify(live_engine.get_signal_state())
 
+@app.route('/signal-explanation', methods=['GET'])
+def get_signal_explanation():
+    """
+    Get detailed decision snapshot for Signal Explanation Page.
+    Query: ?instrument=NIFTY|BANKNIFTY
+    """
+    instrument = request.args.get('instrument', 'NIFTY').upper()
+    if instrument not in ['NIFTY', 'BANKNIFTY']:
+        return jsonify({'error': 'Invalid instrument. Must be NIFTY or BANKNIFTY'}), 400
+        
+    return jsonify(live_engine.get_latest_snapshot(instrument))
+
 # -------------------------------------------------------------------
 # PHASE 1: OPTION GREEKS HEALTH CHECK API
 # -------------------------------------------------------------------

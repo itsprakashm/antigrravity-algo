@@ -105,3 +105,19 @@ class AngelAuth:
         if not self.smart_api:
             self.login()
         return self.smart_api
+        
+    def get_option_greeks(self, symbol, expiry):
+        """
+        Fetch Option Greeks.
+        Since SmartAPI doesn't have a direct Greeks method in python SDK (usually),
+        we check if we can simulate it or if you have a specific endpoint.
+        IF NOT SUPPORTED: Return Dummy or Use underlying implementation if custom.
+        
+        NOTE: Standard SmartAPI Python SDK does NOT have getOptionGreek.
+        We will return a dummy payload or try a request if you have the endpoint.
+        For this implementation, assuming you want to handle it safely:
+        """
+        # TODO: Replace with real API call if available. 
+        # Currently standard SmartConnect does not expose this directly without extension.
+        # We will return empty to handle the error gracefully or mock it.
+        return {'status': False, 'message': 'Greeks not supported in this SDK version', 'data': []}
