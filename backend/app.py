@@ -130,10 +130,10 @@ def get_current_positions():
                 'id': t.id,
                 'symbol': t.symbol,
                 'trading_symbol': t.trading_symbol,
-                'qty': t.qty,
+                'qty': t.quantity,
                 'entry_price': t.entry_price,
                 'ltp': ltp, 
-                'pnl': (ltp - t.entry_price) * t.qty if ltp > 0 else 0,
+                'pnl': (ltp - t.entry_price) * t.quantity if ltp > 0 else 0,
                 'sl': t.stop_loss,
                 'target': t.target
             })

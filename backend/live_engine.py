@@ -319,7 +319,7 @@ class LiveTradingEngine:
                        f"Instrument: {symbol}\n"
                        f"Symbol: `{trade.trading_symbol}`\n"
                        f"Exit Price: ₹{exit_price:.2f}\n"
-                       f"Exit Reason: {reason}\n"
+                       f"Exit Reason: `{reason}`\n"
                        f"P&L: ₹{pnl:+.2f}\n"
                        f"Time: {now.strftime('%H:%M:%S')}")
                 send_telegram_message(msg)
