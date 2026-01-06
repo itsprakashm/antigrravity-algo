@@ -217,6 +217,12 @@ class StrategyEngine:
             vol_sma = last_5m['vol_sma']
             vol_ratio = vol / vol_sma if vol_sma > 0 else 0
             
+            reasons['volume_expansion'] = {
+                'volume': float(vol),
+                'vol_sma': float(vol_sma),
+                'status': 'PASS' if vol > vol_sma else 'FAIL'
+            }
+            
             vol_pts = 0
             if vol_ratio >= 1.5:
                 vol_pts = 20
@@ -230,6 +236,18 @@ class StrategyEngine:
             # C. RSI Proximity to 50 (Max 20 Points)
             rsi = last_5m['rsi']
             rsi_pts = 0
+            
+            status_rsi = 'Neutral'
+            if rsi > 70: status_rsi = 'Overbought'
+            elif rsi < 30: status_rsi = 'Oversold'
+            elif rsi > 50: status_rsi = 'Bullish'
+            elif rsi < 50: status_rsi = 'Bearish'
+
+            reasons['rsi_filter'] = {
+                'rsi': float(rsi),
+                'status': 'PASS', # Legacy compatibility
+                'rsistatus': status_rsi
+            }
             
             if 45 <= rsi <= 55:
                 rsi_pts = 20
@@ -249,7 +267,6 @@ class StrategyEngine:
                 return 'BUY', reasons
             else:
                 return 'SELL', reasons
-                
         except Exception as e:
             logger.error(f"Signal Check Error: {e}")
             reasons['error'] = str(e)
