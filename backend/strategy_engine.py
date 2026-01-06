@@ -366,7 +366,9 @@ class StrategyEngine:
         side = position['side']
         entry = position['entry']
         sl = position['sl']
-        current_sl = position.get('trailing_sl', sl)
+        current_sl = position.get('trailing_sl')
+        if current_sl is None:
+            current_sl = sl
         
         # 1. Calculate Risk (1R)
         risk = abs(entry - sl)

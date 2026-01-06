@@ -39,3 +39,7 @@ angel_tokens.json
 
 # Backend
 backend/.env
+
+# Local Utils
+clear_trades.py
+debug_candles.py

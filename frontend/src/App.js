@@ -15,6 +15,8 @@ function App() {
     const [status, setStatus] = useState('DISCONNECTED');
     const [mode, setMode] = useState('PAPER');
     const [prices, setPrices] = useState({ NIFTY: 0, BANKNIFTY: 0 });
+    const [optionPrices, setOptionPrices] = useState({}); // Store live Option Prices
+    const [tickerStatus, setTickerStatus] = useState({ connected: false });
     const [userProfile, setUserProfile] = useState(null);
     const [socket, setSocket] = useState(null);
     const [isDownloading, setIsDownloading] = useState(false);
@@ -50,16 +52,12 @@ function App() {
         });
 
         newSocket.on('price_update', (data) => {
-            console.log('📊 Price Update Received:', data);
-            if (data && data.symbol && data.price) {
-                console.log(`Updating ${data.symbol}: ${data.price}`);
-                setPrices(prev => {
-                    const updated = { ...prev, [data.symbol]: data.price };
-                    console.log('Updated prices state:', updated);
-                    return updated;
-                });
+            if (data.symbol === 'NIFTY' || data.symbol === 'BANKNIFTY') {
+                setPrices(prev => ({ ...prev, [data.symbol]: data.price }));
             } else {
-                console.warn('⚠️ Invalid price data:', data);
+                // Option Price Update (Key is Token ID)
+                // Backend sends symbol=TokenID for options
+                setOptionPrices(prev => ({ ...prev, [data.symbol]: data.price }));
             }
         });
 
@@ -271,7 +269,7 @@ function App() {
                 {/* Main Content */}
                 <div className="container mx-auto p-6">
                     <Routes>
-                        <Route path="/" element={<Dashboard prices={prices} signalStatus={signalStatus} />} />
+                        <Route path="/" element={<Dashboard prices={prices} signalStatus={signalStatus} optionPrices={optionPrices} />} />
                         <Route path="/login" element={<Login />} />
                         <Route path="/signal-explanation" element={<SignalExplanation />} />
                         <Route path="/reports" element={<Reports />} />
@@ -289,7 +287,7 @@ function App() {
     );
 }
 
-function Dashboard({ prices, signalStatus }) {
+function Dashboard({ prices, signalStatus, optionPrices }) {
     // signalStatus is now a dictionary { 'NIFTY': {...}, 'BANKNIFTY': {...} }
 
     // State for Positions
@@ -514,6 +512,12 @@ function Dashboard({ prices, signalStatus }) {
                                                     <span className="text-[10px] text-slate-500 uppercase">Instrument</span>
                                                     <span className="text-sm font-mono font-medium text-blue-300">{rec.instrument}</span>
                                                 </div>
+                                                <div className="flex flex-col items-end">
+                                                    <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">LTP</span>
+                                                    <span className={`text-lg font-mono font-bold ${rec.ltp > 0 ? 'text-white' : 'text-slate-500'}`}>
+                                                        {optionPrices[rec.token] ? `₹${optionPrices[rec.token]}` : (rec.ltp > 0 ? `₹${rec.ltp}` : 'Loading...')}
+                                                    </span>
+                                                </div>
                                             </div>
 
                                             {/* Tabular Condition View */}
@@ -563,20 +567,53 @@ function Dashboard({ prices, signalStatus }) {
                                                 )}
                                             </div>
 
-                                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-700/50">
-                                                <div>
-                                                    <span className="text-[10px] text-slate-500 uppercase block">Entry Zone</span>
-                                                    <span className="text-xs font-mono text-slate-200">
-                                                        {isBuy ? 'AT MARKET (CMP)' : `Wait for Signal`}
-                                                    </span>
-                                                </div>
-                                                <div className="text-right">
-                                                    <span className="text-[10px] text-slate-500 uppercase block">Est. Stop Loss</span>
-                                                    <span className="text-xs font-mono text-red-400">
-                                                        ~ ₹{(rec.signal_price * 0.998).toFixed(0)} (Fut)
-                                                    </span>
-                                                </div>
-                                            </div>
+                                            {/* Dynamic Calculations */}
+                                            {(() => {
+                                                // 1. Get Live Prices
+                                                const liveOptPrice = optionPrices[rec.instrument] || rec.ltp || 0;
+                                                const liveFutPrice = prices[symbol] || rec.signal_price || 0;
+
+                                                // 2. Calculate Targets (Recalculate locally for "Running" effect)
+                                                // Logic must match Backend: 
+                                                // BANKNIFTY: SL 50pts, Target 100pts
+                                                // NIFTY: SL 20pts, Target 40pts
+                                                const slPoints = symbol === 'BANKNIFTY' ? 50 : 20;
+                                                const targetPoints = slPoints * 2;
+
+                                                // Determine direction from trade type or guidance
+                                                const isBuy = rec.action === 'BUY' || rec.type === 'CE'; // Approx
+
+                                                const dynTarget = isBuy ? (liveFutPrice + targetPoints) : (liveFutPrice - targetPoints);
+                                                const dynSL = isBuy ? (liveFutPrice - slPoints) : (liveFutPrice + slPoints);
+
+                                                // Entry Zone
+                                                const buffer = symbol === 'BANKNIFTY' ? 5 : 2;
+                                                const entryMin = liveFutPrice;
+                                                const entryMax = liveFutPrice + buffer;
+
+                                                return (
+                                                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-700/50">
+                                                        <div>
+                                                            <span className="text-[10px] text-slate-500 uppercase block">Entry Zone</span>
+                                                            <span className="text-xs font-mono text-slate-200">
+                                                                {rec.action === 'BUY' ? `${entryMin.toFixed(0)} - ${entryMax.toFixed(0)}` : `Wait for Signal`}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-center">
+                                                            <span className="text-[10px] text-slate-500 uppercase block">Target</span>
+                                                            <span className="text-xs font-mono text-green-400">
+                                                                ~ ₹{dynTarget.toFixed(0)} (Fut)
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <span className="text-[10px] text-slate-500 uppercase block">Est. Stop Loss</span>
+                                                            <span className="text-xs font-mono text-red-400">
+                                                                ~ ₹{dynSL.toFixed(0)} (Fut)
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
                                     ) : (
                                         <div className="text-center py-2 text-xs text-slate-500 italic">

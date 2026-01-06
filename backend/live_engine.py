@@ -19,7 +19,11 @@ class LiveTradingEngine:
         self.execution = execution_manager
         self.loader = data_loader
         self.running = False
+        self.ticker = None # WebSocket Ticker Instance
         self.last_signal_check = {} # { 'NIFTY': datetime }
+        
+    def set_ticker(self, ticker):
+        self.ticker = ticker
         
         # Initialize default state for both instruments
         self.signals = {}
@@ -255,14 +259,27 @@ class LiveTradingEngine:
                     # Update Indicators (ADX) - Shared requirement
                     self.update_market_indicators(symbol, now)
                     
-                    if not current_trade: 
+                    if current_trade:
+                        # Update Signal State to reflect Active Trade
+                        self.signals[symbol]['direction'] = 'HOLD' # or signal if we knew it
+                        self.signals[symbol]['recommendation'] = {
+                             'action': 'HOLD', 
+                             'instrument': current_trade.trading_symbol,
+                             'entry_zone': 'ACTIVE',
+                             'target': str(current_trade.target),
+                             'stop_loss': str(current_trade.stop_loss),
+                             'ltp': self.get_ltp(current_trade.instrument_token, current_trade.trading_symbol),
+                             'token': current_trade.instrument_token, # Ensure LTP updates work
+                             'guidance': f"🟢 Trade Active. Trailing SL: {current_trade.trailing_sl}"
+                        }
+                    else: 
                         # Only run full signal check logic if NO open trade
                         self.handle_signal_check(symbol, now)
                         
                     self.last_signal_check[symbol] = now
                     
         except Exception as e:
-            logger.error(f"Process {symbol} Error: {e}")
+            logger.error(f"Process {symbol} Error: {e}", exc_info=True)
 
     def handle_open_trade(self, trade, symbol, now):
         """
@@ -330,7 +347,12 @@ class LiveTradingEngine:
         from_date = (now - timedelta(days=5)).strftime('%Y-%m-%d %H:%M')
         to_date = now.strftime('%Y-%m-%d %H:%M')
         
-        val = self.auth.get_instance().getCandleData({
+        inst = self.auth.get_instance()
+        if not inst:
+            logger.warning(f"Strategy Engine: Authentication Failed. Skipping {symbol}.")
+            return
+
+        val = inst.getCandleData({
             "exchange": fut_inst.exchange,
             "symboltoken": fut_token,
             "interval": "FIVE_MINUTE",
@@ -340,6 +362,15 @@ class LiveTradingEngine:
         
         if not val or not val.get('data'):
             logger.warning(f"No Live Data for {symbol} Futures")
+            self.signals[symbol]['direction'] = 'NONE'
+            self.signals[symbol]['recommendation'] = {
+                 'action': 'WAIT', 
+                 'instrument': symbol,
+                 'guidance': '⚠️ Market Data Unavailable. Retrying...',
+                 'entry_zone': 'WAIT',
+                 'target': '--',
+                 'stop_loss': '--'
+            }
             return
             
         df_5m = pd.DataFrame(val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
@@ -466,18 +497,24 @@ class LiveTradingEngine:
             rsi_data = reasons.get('rsi_filter', {}).get('rsi')
             rsi_val = float(rsi_data) if rsi_data is not None else 50.0
             
-            if rsi_val > 60:
+            # --- STRICT RSI FILTER (User Request: RSI > 60 for Safe) ---
+            if signal == 'BUY' and rsi_val < 60:
+                signal = None # Downgrade to WAIT
+                trade_direction = 'WATCH' # Shift to Watch mode
+                why_downgrade = "RSI Safe Zone (< 60)"
+
+            if rsi_val >= 60:
                 guidance_msg.append(f"Momentum Strong hai ({rsi_val:.1f} > 60).")
-            elif rsi_val < 40:
+            elif rsi_val <= 40:
                 guidance_msg.append(f"Momentum Weak hai ({rsi_val:.1f} < 40).")
             else:
                 guidance_msg.append(f"Momentum Flat hai ({rsi_val:.1f}).")
 
             # Final Advice
             if signal:
-                final_advice = "✅ Setup Clear hai. Trade le sakte ho!"
+                final_advice = "✅ Setup Clear hai. Trade le sakte ho! (Safe Zone)"
             elif trend_status == 'BULL' and rsi_val < 60:
-                final_advice = "⏳ Trend Bullish hai par Momentum missing hai. Wait for RSI > 60."
+                final_advice = f"✋ RSI {rsi_val:.0f} hai (Not Safe). Buying ke liye RSI > 60 ka wait karein."
             elif trend_status == 'BULL' and reasons.get('volume_expansion', {}).get('status') == 'FAIL':
                 final_advice = "⚠️ Trend sahi hai par Volume kam hai. Trap ho sakta hai."
             elif trend_status == 'BEAR' and rsi_val > 40:
@@ -485,14 +522,49 @@ class LiveTradingEngine:
             else:
                 final_advice = "✋ Market confused hai. Abhi wait karna behtar hai."
 
+            # RECOMMENDATION LOGIC
+            # 1. Fetch Option Token & LTP
+            opt_token, opt_inst = get_option_token(symbol, expiry, strike, opt_type)
+            opt_ltp = 0.0
+            if opt_token:
+                opt_ltp = self.get_ltp(opt_token, f"{symbol} {strike} {opt_type}")
+                # Subscribe for real-time updates!
+                if self.ticker:
+                    self.ticker.subscribe_token(opt_token)
+                
+            # 2. Use Real-Time Futures Price if available for Targets
+            # Try to get tick data if available for more "Live" feel
+            rt_fut_price = current_futures_price
+            if fut_token:
+                 tick_price = self.get_ltp(fut_token, symbol)
+                 if tick_price > 0:
+                     rt_fut_price = tick_price
+
+            # Calculate Entry Zone (CMP to CMP + Buffer)
+            # For Options, buffer is usually small (e.g., 2-5 points)
+            entry_buffer = 5.0 if symbol == 'BANKNIFTY' else 2.0
+            entry_min = rt_fut_price 
+            entry_max = rt_fut_price + entry_buffer
+            
+            # SL & Target Calculation (Risk:Reward 1:2)
+            gw_sl_points = 50 if symbol == 'BANKNIFTY' else 20
+            gw_target_points = gw_sl_points * 2
+            
+            est_sl = rt_fut_price - gw_sl_points if trade_direction == 'BUY' else rt_fut_price + gw_sl_points
+            est_target = rt_fut_price + gw_target_points if trade_direction == 'BUY' else rt_fut_price - gw_target_points
+
             recommendation = {
                 'instrument': f"{symbol} {expiry} {strike} {opt_type}",
                 'strike': strike,
                 'type': opt_type,
+                'token': opt_token, # Send Token ID for Frontend Matching
                 'expiry': expiry,
-                'action': 'BUY' if signal else 'WATCH', # New Field
-                'entry_price': 'CMP', # Will be refined in frontend
-                'signal_price': current_futures_price,
+                'ltp': opt_ltp, # Real-Time Option Price
+                'action': 'BUY' if signal else 'WATCH',
+                'entry_zone': f"{entry_min:.0f} - {entry_max:.0f}",
+                'target': f"{est_target:.0f}",
+                'stop_loss': f"{est_sl:.0f}",
+                'signal_price': rt_fut_price,
                 'guidance': " ".join(guidance_msg) + " " + final_advice
             }
         except Exception as e:
@@ -566,9 +638,17 @@ class LiveTradingEngine:
                     logger.info(f"⛔ Trade Rejected: Score {total_score} < 70")
                     # Update signal status to show rejection
                     self.signals[symbol]['details']['rejection'] = f"Score {total_score} < 70"
+                    
+                    # EVEN IF REJECTED, SUBSCRIBE TO TRACK PRICE IF INTERESTING
+                    if token and self.ticker:
+                         self.ticker.subscribe_token(token)
+                         
                     return
 
                 # 5. EXECUTION
+                if self.ticker:
+                     self.ticker.subscribe_token(token)
+                     
                 opt_ltp = self.get_ltp(token, instrument.name)
                 if opt_ltp <= 0:
                     logger.warning("Could not fetch Option LTP. Skipping.")
@@ -648,7 +728,7 @@ class LiveTradingEngine:
     def get_ltp(self, token, symbol, exchange='NFO'):
         try:
             res = self.auth.get_instance().ltpData(exchange, symbol, token)
-            if res and 'data' in res:
+            if isinstance(res, dict) and 'data' in res:
                 return res['data']['ltp']
         except Exception as e:
             logger.error(f"Error fetching LTP for {symbol} ({token}): {e}")

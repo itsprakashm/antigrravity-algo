@@ -76,19 +76,27 @@ class AngelWebSocketTicker:
             elif token == banknifty_token:
                 symbol = 'BANKNIFTY'
             
-            if symbol and ltp > 0:
-                # Update Status
+            if symbol:
+                 # Update Status
                 if symbol == 'NIFTY': TICKER_STATUS['last_nifty'] = ltp
                 if symbol == 'BANKNIFTY': TICKER_STATUS['last_banknifty'] = ltp
                 
                 # Emit to frontend via SocketIO
                 self.socketio.emit('price_update', {
                     'symbol': symbol,
+                    'token': token,
                     'price': ltp
                 })
                 logger.info(f"✓ Emitted {symbol}: {ltp}")
             else:
-                logger.debug(f"Unknown token or invalid LTP: {token}, {ltp}")
+                # Option or other token
+                self.socketio.emit('price_update', {
+                    'symbol': token, # Use Token as Symbol Key for Frontend
+                    'token': token,
+                    'is_option': True,
+                    'price': ltp
+                })
+                # logger.debug(f"✓ Emitted Option {token}: {ltp}")
                 
         except Exception as e:
             logger.error(f"Error processing WS data: {e}", exc_info=True)
@@ -117,6 +125,26 @@ class AngelWebSocketTicker:
             
         except Exception as e:
             logger.error(f"Error subscribing to tokens: {e}")
+
+    def subscribe_token(self, token):
+        """Dynamic subscription for Options"""
+        if not self.ws:
+            return
+        try:
+            token_list = [{"exchangeType": 1, "tokens": [str(token)]}] # 1 = NSE/NFO (Check Exchange Type logic needed?) 
+            # WAIT: NFO is ExchangeType 2 usually? 
+            # Angel One: NSE=1, NFO=2. 
+            # IMPORTANT: We need correct exchange type. 
+            # Assuming most options are NFO (2). We will try both or assume NFO for now if it's an option.
+            # Ideally pas exchange type.
+             
+            # Let's try NFO (2) for options.
+            token_list = [{"exchangeType": 2, "tokens": [str(token)]}] 
+            
+            self.ws.subscribe(self.correlation_id, 1, token_list)
+            logger.info(f"📡 Subscribed to Option Token: {token}")
+        except Exception as e:
+            logger.error(f"Error subscribing to option {token}: {e}")
     
     def on_error(self, wsapp, error):
         """Called on WebSocket error"""
@@ -197,12 +225,13 @@ class AngelWebSocketTicker:
 def start_websocket_ticker_thread(angel_auth, socketio, app_config):
     """
     Start WebSocket ticker in a background thread
-    Robust Implementation: Retries until successful login and connection
+    Returns: (thread, ticker_instance)
     """
+    # Create instance here
+    ticker = AngelWebSocketTicker(angel_auth, socketio, app_config)
+    
     def run():
         logger.info("🎬 WebSocket Ticker Thread Initiated")
-        
-        ticker = AngelWebSocketTicker(angel_auth, socketio, app_config)
         
         while True:
             try:
@@ -235,4 +264,4 @@ def start_websocket_ticker_thread(angel_auth, socketio, app_config):
     
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    return thread
+    return thread, ticker

@@ -26,12 +26,12 @@ class AngelAuth:
     def login(self):
         """Login and return session, message"""
         try:
-            if not all([self.api_key, self.client_id, self.pin, self.totp_key]):
-                return False, "Credentials missing in Config/Env"
+            if not self.api_key:
+                return False, "API Key missing in Config/Env"
 
             self.initialize()
             
-            # Try to load existing valid token
+            # Try to load existing valid token first
             if self._load_token():
                 logger.info("Using cached Angel One session")
                 try:
@@ -48,7 +48,10 @@ class AngelAuth:
                 except Exception as e:
                     logger.warning(f"Cached token invalid: {e}")
             
-            # New Login
+            # Fallback to New Login
+            if not all([self.client_id, self.pin, self.totp_key]):
+                 return False, "Login Creds (PIN/TOTP) missing for Re-Login"
+                 
             logger.info("Initiating new Angel One login")
             try:
                 totp = pyotp.TOTP(self.totp_key).now()
@@ -102,8 +105,13 @@ class AngelAuth:
             return False
 
     def get_instance(self):
+        """Get SmartAPI instance, attempting login if needed"""
         if not self.smart_api:
-            self.login()
+            success, msg = self.login()
+            if not success or not self.smart_api:
+                logger.error(f"Failed to get Angel Instance: {msg}")
+                # Return None but logging is handled. Caller must handle None.
+                return None
         return self.smart_api
         
     def get_option_greeks(self, symbol, expiry):
