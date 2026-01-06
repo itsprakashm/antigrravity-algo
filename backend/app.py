@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 from flask_socketio import SocketIO, emit
 
-# WebSocket Ticker Import
-from websocket_ticker import start_websocket_ticker_thread
+# WebSocket Ticker Import REMOVED (Replaced by WebSocketPriceService)
+# from websocket_ticker import start_websocket_ticker_thread
 
 app = Flask(__name__)
 app.config.from_object(ProductionConfig)
@@ -43,6 +43,7 @@ from backtest_engine import BacktestEngine
 from data_loader import DataLoader
 from live_engine import LiveTradingEngine
 from option_greeks_service import OptionGreeksService
+from historical_data_service import HistoricalDataService
 from pcr_service import PCRService
 
 # Global instances
@@ -56,9 +57,38 @@ execution_manager = ExecutionManager(angel_auth)
 strategy_engine = StrategyEngine()
 data_loader = DataLoader(angel_auth)
 backtest_engine = BacktestEngine(angel_auth)
+historical_service = HistoricalDataService(angel_auth)
 
-# Initialize Live Engine
-live_engine = LiveTradingEngine(app, angel_auth, strategy_engine, execution_manager, data_loader)
+# --- NEW WEBSOCKET ARCHITECTURE ---
+from websocket_price_service import WebSocketPriceService
+from instrument_master_resolver import InstrumentMasterResolver
+from atm_option_service import ATMOptionService
+
+# Initialize Resolver
+instrument_resolver = InstrumentMasterResolver(app)
+
+# Initialize ATM Service
+atm_service = ATMOptionService()
+
+# Initialize WebSocket Service
+ws_price_service = WebSocketPriceService(
+    angel_auth, 
+    socketio, 
+    app.config, 
+    instrument_resolver,
+    atm_service
+)
+
+# Initialize Live Engine (Injected with WS Service and Historical Service)
+live_engine = LiveTradingEngine(
+    app, 
+    angel_auth, 
+    strategy_engine, 
+    execution_manager, 
+    data_loader,
+    ws_price_service,
+    historical_service
+)
 
 # Initialize Option Greeks Service (PHASE 1 & 2)
 greeks_service = OptionGreeksService(angel_auth)
@@ -72,7 +102,11 @@ pcr_service = PCRService(angel_auth, greeks_service)
 
 @app.route('/health', methods=['GET'])
 def health():
-    return jsonify({'status': 'ok', 'mode': 'PAPER' if execution_manager.is_paper else 'LIVE'})
+    return jsonify({
+        'status': 'ok', 
+        'mode': 'PAPER' if execution_manager.is_paper else 'LIVE',
+        'ws_connected': ws_price_service.is_connected()
+    })
 
 @app.route('/signal-status', methods=['GET'])
 def get_signal_status():
@@ -86,21 +120,20 @@ def get_current_positions():
         # Fetch trades with status OPEN
         open_trades = TradeInfo.query.filter_by(status='OPEN').all()
         
-        # Calculate P&L for each trade (if LTP available? or just list them)
-        # For simplicity, we just list them. live_engine calculates P&L monitoring.
-        
         trades_list = []
-        today_pnl = 0 # Placeholder, ideally we sum closed trades for today
         
         for t in open_trades:
+            # Get REAL-TIME LTP from WebSocket
+            ltp = ws_price_service.get_price(t.instrument_token) or 0
+            
             trades_list.append({
                 'id': t.id,
                 'symbol': t.symbol,
                 'trading_symbol': t.trading_symbol,
                 'qty': t.qty,
                 'entry_price': t.entry_price,
-                'ltp': 0, # We'd need to fetch live LTP here or store it
-                'pnl': 0, # Calculated on frontend or live engine
+                'ltp': ltp, 
+                'pnl': (ltp - t.entry_price) * t.qty if ltp > 0 else 0,
                 'sl': t.stop_loss,
                 'target': t.target
             })
@@ -258,6 +291,11 @@ def login():
     success, message = angel_auth.login()
     api_logger.log_api_call('/login', 'POST', {}, {'success': success, 'message': message}, 200 if success else 401)
     if success:
+        # Start WebSocket Service in Background
+        if not ws_price_service.running:
+             logger.info("Starting WebSocket Service after Login...")
+             threading.Thread(target=ws_price_service.start, daemon=True).start()
+
         # Start Live Trading Engine in Background if not running
         if not live_engine.running:
             t = threading.Thread(target=live_engine.start, daemon=True)
@@ -268,6 +306,8 @@ def login():
             from token_manager import download_and_update_instruments
             logger.info("Auto-updating instruments after login...")
             download_and_update_instruments(app)
+            # Clear resolver cache after update
+            instrument_resolver.clear_cache()
             
         threading.Thread(target=auto_update, daemon=True).start()
             
@@ -399,6 +439,8 @@ def get_trades():
 def update_tokens():
     from token_manager import download_and_update_instruments
     success, msg = download_and_update_instruments(app)
+    # Clear resolver cache strictly after update
+    instrument_resolver.clear_cache()
     return jsonify({'success': success, 'message': msg})
 
 @socketio.on('connect')
@@ -406,16 +448,15 @@ def handle_connect():
     logger.info(f"✅ Client Connected to WebSocket - SID: {request.sid}")
     emit('status', {'msg': 'Connected'})
     
-    # Send last known prices immediately upon connection
-    # This ensures UI is populated even if market is slow/closed
-    from websocket_ticker import TICKER_STATUS
-    if TICKER_STATUS['last_nifty'] > 0:
-        emit('price_update', {'symbol': 'NIFTY', 'price': TICKER_STATUS['last_nifty']})
-        logger.info(f"Sent cached NIFTY to {request.sid}")
-        
-    if TICKER_STATUS['last_banknifty'] > 0:
-        emit('price_update', {'symbol': 'BANKNIFTY', 'price': TICKER_STATUS['last_banknifty']})
-        logger.info(f"Sent cached BANKNIFTY to {request.sid}")
+    # Send all cached prices immediately
+    cached_prices = ws_price_service.get_all_prices()
+    for token, details in cached_prices.items():
+        emit('price_update', {
+            'token': token,
+            'symbol': details['symbol'],
+            'price': details['price'],
+            'type': ws_price_service._get_instrument_type(token)
+        })
 
 @socketio.on('disconnect')
 def handle_disconnect():
@@ -425,8 +466,7 @@ def handle_disconnect():
 def test_emit():
     """Manually trigger a test price emission"""
     try:
-        socketio.emit('price_update', {'symbol': 'NIFTY', 'price': 99999.99})
-        socketio.emit('price_update', {'symbol': 'BANKNIFTY', 'price': 88888.88})
+        socketio.emit('price_update', {'symbol': 'NIFTY_FUT', 'price': 99999.99, 'type': 'FUTURES'})
         logger.info("Test emissions sent")
         return jsonify({'success': True, 'message': 'Test prices emitted'})
     except Exception as e:
@@ -435,17 +475,38 @@ def test_emit():
 
 @app.route('/ws-debug', methods=['GET'])
 def ws_debug():
-    from websocket_ticker import TICKER_STATUS
-    return jsonify(TICKER_STATUS)
+    return jsonify({
+        'connected': ws_price_service.is_connected(),
+        'subscribed_tokens': list(ws_price_service.subscribed_tokens),
+        'futures': ws_price_service.futures_tokens,
+        'atm': ws_price_service.atm_option_tokens,
+        'active': list(ws_price_service.active_trade_tokens),
+        'prices_count': len(ws_price_service.prices)
+    })
+
+@app.route('/ws-logs', methods=['GET'])
+def get_ws_logs():
+    """Retrieve the last 100 lines of the websocket_request.log"""
+    try:
+        log_path = "websocket_request.log"
+        if not os.path.exists(log_path):
+            return jsonify({'logs': 'Log file not found'})
+            
+        with open(log_path, 'r') as f:
+            lines = f.readlines()
+            return jsonify({'logs': "".join(lines[-100:])})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     # Ensure tables exist
     with app.app_context():
         db.create_all()
         
-    # Start WebSocket Ticker for Live Prices
-    # This avoids API rate limits by using the efficient socket feed
-    websocket_thread = start_websocket_ticker_thread(angel_auth, socketio, app.config)
+    # Start WebSocket Service - Only if logged in (usually handled in /login)
+    if angel_auth.auth_data.get('jwtToken'):
+        logger.info("Starting WebSocket Service (Pre-logged in)...")
+        threading.Thread(target=ws_price_service.start, daemon=True).start()
 
     # Start Live Trading Engine
     live_engine_thread = threading.Thread(target=live_engine.start)

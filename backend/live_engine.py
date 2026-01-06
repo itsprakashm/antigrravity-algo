@@ -6,13 +6,11 @@ import pandas as pd
 from models import db, InstrumentMaster, TradeInfo
 from config import Config
 from notifications import send_telegram_message
-from websocket_ticker import TICKER_STATUS
-from token_manager import get_current_futures_token, get_option_token
 
 logger = logging.getLogger(__name__)
 
 class LiveTradingEngine:
-    def __init__(self, app, angel_auth, strategy_engine, execution_manager, data_loader):
+    def __init__(self, app, angel_auth, strategy_engine, execution_manager, data_loader, ws_price_service, historical_service):
         self.app = app
         self.auth = angel_auth
         self.strategy = strategy_engine
@@ -27,10 +25,8 @@ class LiveTradingEngine:
         self.snapshot_history = {}
         self.latest_snapshot = {}
         
-        # LTP Cache to prevent rate limit violations
-        # Angel One limit: 10 req/sec, 500 req/min, 5000 req/hour
-        self.ltp_cache = {}  # {token: {'price': float, 'timestamp': datetime}}
-        self.ltp_cache_ttl = 2  # seconds (allows max 0.5 req/sec per token)
+        self.ws_price_service = ws_price_service
+        self.historical_service = historical_service
         
         # Greeks Cache (1 req/sec limit, no minute/hour limit)
         self.greeks_cache = {}  # {f"{symbol}:{expiry}": {'data': list, 'timestamp': datetime}}
@@ -203,33 +199,19 @@ class LiveTradingEngine:
         """
         try:
             # Fetch 15m Data for Trend Analysis
-            fut_token, fut_inst = get_current_futures_token(symbol, now.date())
+            fut_token = self.ws_price_service.instrument_resolver.get_futures_token(symbol)
             if not fut_token: return
 
-            from_date = (now - timedelta(days=5)).strftime('%Y-%m-%d %H:%M')
-            to_date = now.strftime('%Y-%m-%d %H:%M')
-            
             # Fetch 15m
-            params = {
-                "exchange": fut_inst.exchange,
-                "symboltoken": fut_token,
-                "interval": "FIFTEEN_MINUTE",
-                "fromdate": from_date,
-                "todate": to_date
-            }
-            val = self.auth.get_instance().getCandleData(params)
+            df_15m = self.historical_service.get_candles(
+                token=fut_token,
+                exchange="NFO",
+                interval="FIFTEEN_MINUTE",
+                from_date=now - timedelta(days=5),
+                to_date=now
+            )
             
-            if val and val.get('data'):
-                df_15m = pd.DataFrame(val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
-                df_15m['date'] = pd.to_datetime(df_15m['date'])
-                df_15m.set_index('date', inplace=True)
-                
-                # Sanitize Data
-                numeric_cols = ['open', 'high', 'low', 'close', 'volume']
-                for col in numeric_cols:
-                    if col in df_15m.columns:
-                        df_15m[col] = pd.to_numeric(df_15m[col], errors='coerce').fillna(0)
-                
+            if df_15m is not None and not df_15m.empty:
                 if len(df_15m) > 20: 
                     # Calculate ADX
                     adx_series = self.strategy.calculate_adx(df_15m)
@@ -277,17 +259,22 @@ class LiveTradingEngine:
                     self.last_signal_check[symbol] = now
                     
         except Exception as e:
-            logger.error(f"Process {symbol} Error: {e}")
+            logger.error(f"Process {symbol} Error: {e}", exc_info=True)
 
     def handle_open_trade(self, trade, symbol, now):
         """
         High frequency exit monitoring
         """
-        # Get Current LTP from WebSocket or API
+        # Get Current LTP from WebSocket (STRICTLY)
         opt_token = trade.instrument_token
-        current_opt_price = self.get_ltp(opt_token, trade.trading_symbol)
         
-        if current_opt_price <= 0:
+        # Ensure we are subscribed (idempotent)
+        self.ws_price_service.subscribe_active_trade(opt_token, trade.trading_symbol)
+        
+        current_opt_price = self.ws_price_service.get_price(opt_token)
+        
+        if current_opt_price is None or current_opt_price <= 0:
+            # Wait for next tick
             return
 
         # 1. Update Trailing SL
@@ -313,52 +300,11 @@ class LiveTradingEngine:
             position, current_opt_price, now
         )
         
-        # 3. Check Reversal Exit (if standard exits not triggered)
-        if not should_exit:
-            try:
-                # Fetch live data for reversal check
-                fut_token, fut_inst = get_current_futures_token(symbol, now.date())
-                if fut_token:
-                    from_date = (now - timedelta(days=3)).strftime('%Y-%m-%d %H:%M')
-                    to_date = now.strftime('%Y-%m-%d %H:%M')
-                    
-                    # 5m data
-                    val_5m = self.auth.get_instance().getCandleData({
-                        "exchange": fut_inst.exchange,
-                        "symboltoken": fut_token,
-                        "interval": "FIVE_MINUTE",
-                        "fromdate": from_date,
-                        "todate": to_date
-                    })
-                    
-                    if val_5m and val_5m.get('data'):
-                        df_5m = pd.DataFrame(val_5m['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
-                        df_5m['date'] = pd.to_datetime(df_5m['date'])
-                        df_5m.set_index('date', inplace=True)
-                        
-                        # Sanitize
-                        for col in ['open', 'high', 'low', 'close', 'volume']:
-                            if col in df_5m.columns:
-                                df_5m[col] = pd.to_numeric(df_5m[col], errors='coerce').fillna(0)
-                        
-                        # Resample to 15m
-                        df_15m = df_5m.resample('15min').agg({
-                            'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last', 'volume': 'sum'
-                        }).dropna()
-                        
-                        # Calculate indicators
-                        df_5m = self.strategy.calculate_indicators(df_5m)
-                        df_15m = self.strategy.calculate_indicators(df_15m)
-                        
-                        # Check reversal
-                        if self.strategy.check_reversal_exit(df_5m, df_15m, trade.side):
-                            should_exit = True
-                            exit_price = current_opt_price
-                            reason = 'REVERSAL_EXIT'
-                            logger.info(f"🔄 REVERSAL EXIT triggered for {symbol}")
-                            
-            except Exception as e:
-                logger.error(f"Reversal check failed in handle_open_trade: {e}")
+        # 3. Check Reversal Exit (REMOVED FOR STRICT COMPLIANCE)
+        # Rule: No REST API calls allowed during active trade monitoring.
+        # To implement Reversal Exit, we must build candles from WebSocket ticks in-memory.
+        # Since that is not yet implemented, we disable this check to prevent lagging REST calls.
+        # if not should_exit: ... (Removed)
         
         # 4. Execute Exit if Triggered
         if should_exit:
@@ -391,40 +337,22 @@ class LiveTradingEngine:
         logger.info(f"DEBUG: Checking Signal/Data for {symbol} (Trading: {trading_allowed})")
 
         # Fetch Recent Data for FUTURES
-        fut_token, fut_inst = get_current_futures_token(symbol, now.date())
+        fut_token = self.ws_price_service.instrument_resolver.get_futures_token(symbol)
         if not fut_token:
             logger.warning(f"No Futures Token found for {symbol}")
             return
 
-        from_date = (now - timedelta(days=5)).strftime('%Y-%m-%d %H:%M')
-        to_date = now.strftime('%Y-%m-%d %H:%M')
+        # Fetch 5m and resample to 15m
+        df_5m, df_15m = self.historical_service.get_5m_and_15m_data(
+            token=fut_token,
+            exchange="NFO",
+            days_back=5
+        )
         
-        val = self.auth.get_instance().getCandleData({
-            "exchange": fut_inst.exchange,
-            "symboltoken": fut_token,
-            "interval": "FIVE_MINUTE",
-            "fromdate": from_date,
-            "todate": to_date
-        })
-        
-        if not val or not val.get('data'):
+        if df_5m is None or df_5m.empty:
             logger.warning(f"No Live Data for {symbol} Futures")
             return
             
-        df_5m = pd.DataFrame(val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
-        df_5m['date'] = pd.to_datetime(df_5m['date'])
-        df_5m.set_index('date', inplace=True)
-        
-        # Sanitize Data: Ensure numeric types and handle None/NaN
-        numeric_cols = ['open', 'high', 'low', 'close', 'volume']
-        for col in numeric_cols:
-            if col in df_5m.columns:
-                df_5m[col] = pd.to_numeric(df_5m[col], errors='coerce').fillna(0)
-        
-        df_15m = df_5m.resample('15min').agg({
-            'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last', 'volume': 'sum'
-        }).dropna()
-        
         # Indicators
         df_5m = self.strategy.calculate_indicators(df_5m)
         df_15m = self.strategy.calculate_indicators(df_15m)
@@ -448,7 +376,7 @@ class LiveTradingEngine:
                 # This prevents excessive API usage when no trade is imminent.
                 if signal:
                     # We need expiry for delta
-                    expiry = self.get_current_expiry(symbol, now.date())
+                    expiry = self.ws_price_service.instrument_resolver.get_current_expiry(symbol)
                     
                     # Improve Delta Accuracy for Snapshot
                     current_futures = df_5m.iloc[-1]['close']
@@ -481,21 +409,19 @@ class LiveTradingEngine:
         # PIPELINE: PIVOT POINTS (Real Support/Resistance)
         # Fetch Daily Data for Pivot Calculation
         try:
-            daily_val = self.auth.get_instance().getCandleData({
-                "exchange": fut_inst.exchange,
-                "symboltoken": fut_token,
-                "interval": "ONE_DAY",
-                "fromdate": (now - timedelta(days=5)).strftime('%Y-%m-%d %H:%M'),
-                "todate": now.strftime('%Y-%m-%d %H:%M')
-            })
+            # We take data from -5 days to 0 days to get previous completed sessions
+            df_daily = self.historical_service.get_candles(
+                token=fut_token,
+                exchange="NFO",
+                interval="ONE_DAY",
+                from_date=now - timedelta(days=5),
+                to_date=now
+            )
             
             pivots = {'pp': 0, 'r1': 0, 's1': 0, 'r2': 0, 's2': 0}
-            if daily_val and daily_val.get('data'):
-                # Get previous day candle (last completed candle)
-                df_daily = pd.DataFrame(daily_val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
-                # Last candle in valid data is likely "today" if market is open, so we take -2 or check dates
-                # But typically D-1 is the second to last if today's candle exists
-                previous_candle = df_daily.iloc[-2] if len(df_daily) > 1 else df_daily.iloc[-1]
+            if df_daily is not None and len(df_daily) > 1:
+                # Previous day candle (last completed candle excluding today if market is open)
+                previous_candle = df_daily.iloc[-2]
                 
                 pivots = self.strategy.calculate_pivot_points(
                     previous_candle['high'], 
@@ -523,7 +449,7 @@ class LiveTradingEngine:
             # Select Strike (ATM)
             strike = self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
             opt_type = 'CE' if trade_direction == 'BUY' else 'PE'
-            expiry = self.get_current_expiry(symbol, now.date())
+            expiry = self.ws_price_service.instrument_resolver.get_current_expiry(symbol)
             
             # Determine Guidance Message (Hinglish)
             guidance_msg = []
@@ -607,11 +533,12 @@ class LiveTradingEngine:
             # Use pre-calculated values if available
             strike = recommendation['strike'] if recommendation else self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
             opt_type = 'CE' if signal == 'BUY' else 'PE'
-            expiry = recommendation['expiry'] if recommendation else self.get_current_expiry(symbol, now.date())
+            expiry = recommendation['expiry'] if recommendation else self.ws_price_service.instrument_resolver.get_current_expiry(symbol)
             
-            token, instrument = get_option_token(symbol, expiry, strike, opt_type)
+            token = self.ws_price_service.instrument_resolver.get_option_token(symbol, expiry, strike, opt_type)
+            trading_symbol = self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token) if token else None
             
-            if token and instrument:
+            if token and trading_symbol:
                 # --- ENTRY SCORE VALIDATION ---
                 # 1. Get Delta (Real or Simulated)
                 delta = 0.5 # Default for Paper/Fallback
@@ -644,16 +571,20 @@ class LiveTradingEngine:
                     return
 
                 # 5. EXECUTION
-                opt_ltp = self.get_ltp(token, instrument.name)
-                if opt_ltp <= 0:
-                    logger.warning("Could not fetch Option LTP. Skipping.")
+                # Get Price from WebSocket Service
+                # Since we select ATM strike, it should already be subscribed by WS Service
+                opt_ltp = self.ws_price_service.get_price(token)
+                
+                if opt_ltp is None or opt_ltp <= 0:
+                    logger.warning(f"WebSocket Price not available for {trading_symbol}. Subscribing and skipping this cycle.")
+                    self.ws_price_service.subscribe_active_trade(token, trading_symbol)
                     return
                     
                 entry_price = opt_ltp
-                qty = instrument.lot_size
+                qty = Config.INSTRUMENTS[symbol]['lot_size']
                 
                 trade = self.execution.place_order(
-                    symbol=instrument.name, token=token, side='BUY', 
+                    symbol=trading_symbol, token=token, side='BUY', 
                     quantity=qty, price=entry_price 
                 )
                 
@@ -669,7 +600,7 @@ class LiveTradingEngine:
                     # Enhanced Telegram Entry Notification (with Target & SL)
                     msg = (f"🟢 *BUY TRADE PLACED*\n"
                            f"Instrument: {symbol}\n"
-                           f"Symbol: `{instrument.name}`\n"
+                           f"Symbol: `{trading_symbol}`\n"
                            f"Entry: ₹{entry_price:.2f}\n"
                            f"Target: ₹{trade.target:.2f}\n"
                            f"Stop Loss: ₹{trade.stop_loss:.2f}\n"
@@ -748,52 +679,6 @@ class LiveTradingEngine:
             logger.error(f"Error fetching option delta: {e}")
         return 0.5  # Default Pass
 
-    def get_ltp(self, token, symbol, exchange='NFO'):
-        """
-        Get LTP with intelligent caching to prevent rate limit violations.
-        
-        Angel One Limits:
-        - 10 req/sec
-        - 500 req/min  
-        - 5000 req/hour
-        
-        With 2s TTL cache:
-        - Max 0.5 req/sec per token
-        - 30 req/min per token
-        - 1800 req/hour per token
-        
-        For 2 open positions: 3600 calls/hour = 72% of limit (SAFE)
-        """
-        try:
-            now = datetime.now()
-            cache_key = f"{exchange}:{token}"
-            
-            # Check cache
-            if cache_key in self.ltp_cache:
-                cached = self.ltp_cache[cache_key]
-                age = (now - cached['timestamp']).total_seconds()
-                if age < self.ltp_cache_ttl:
-                    logger.debug(f"LTP Cache Hit: {symbol} = {cached['price']} (age: {age:.1f}s)")
-                    return cached['price']
-            
-            # Cache miss or expired - fetch from API
-            logger.debug(f"LTP API Call: {symbol} ({token})")
-            res = self.auth.get_instance().ltpData(exchange, symbol, token)
-            if res and 'data' in res:
-                price = res['data']['ltp']
-                self.ltp_cache[cache_key] = {
-                    'price': price,
-                    'timestamp': now
-                }
-                return price
-        except Exception as e:
-            logger.error(f"Error fetching LTP for {symbol} ({token}): {e}")
-        return 0.0
 
-    def get_current_expiry(self, symbol, current_date):
-        with self.app.app_context():
-            exp = db.session.query(InstrumentMaster.expiry).filter(
-                InstrumentMaster.symbol == symbol,
-                InstrumentMaster.expiry >= current_date
-            ).order_by(InstrumentMaster.expiry).distinct().first()
-            return exp[0] if exp else current_date
+
+    # Removed get_current_expiry (Replaced by InstrumentMasterResolver)

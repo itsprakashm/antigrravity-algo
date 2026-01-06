@@ -1,0 +1,27 @@
+{
+     "correlationID": "all_indices_fut_opt_req",
+     "action": 1,
+     "params": {
+          "mode": 1,
+          "tokenList": [
+               {
+                    "exchangeType": 1,
+                    "tokens": [
+                         "99926000",
+                         "99926009"
+                    ]
+               },
+               {
+                    "exchangeType": 2,
+                    "tokens": [
+                         "49229",
+                         "49224",
+                         "40327",
+                         "40328",
+                         "50830",
+                         "50831"
+                    ]
+               }
+          ]
+     }
+}

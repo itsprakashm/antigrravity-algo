@@ -54,14 +54,14 @@ function App() {
             if (data && data.symbol && typeof data.price === 'number') {
                 console.log(`✅ [WS] Updating ${data.symbol}: ${data.price}`);
                 setPrices(prev => {
-                    // Always create new object to ensure React detects change
                     const updated = {
-                        NIFTY: prev.NIFTY || 0,
-                        BANKNIFTY: prev.BANKNIFTY || 0,
+                        ...prev,
                         [data.symbol]: data.price,
-                        _timestamp: Date.now() // Force re-render
+                        // Backward compatibility for Header/Marquee
+                        ...(data.symbol === 'NIFTY_FUT' ? { NIFTY: data.price } : {}),
+                        ...(data.symbol === 'BANKNIFTY_FUT' ? { BANKNIFTY: data.price } : {}),
+                        _timestamp: Date.now()
                     };
-                    console.log('✓ [STATE] Prices updated:', updated);
                     return updated;
                 });
             } else {
@@ -471,7 +471,7 @@ function Dashboard({ prices, signalStatus }) {
     const hasSignals = signalStatus && Object.keys(signalStatus).length > 0;
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
             {/* Signals Panel Section */}
             <div className="lg:col-span-2 flex flex-col">
                 {hasSignals ? (
@@ -481,6 +481,49 @@ function Dashboard({ prices, signalStatus }) {
                         Initializing Signal Feed...
                     </div>
                 )}
+            </div>
+
+            {/* Middle Col: ATM Monitor (NEW) */}
+            <div className="flex flex-col gap-6">
+                <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+                    <div className="p-6 border-b border-slate-700 bg-slate-900/50">
+                        <h2 className="text-lg font-bold flex items-center text-slate-200">
+                            <Activity className="mr-2 text-blue-400" size={20} /> ATM Live Monitor
+                        </h2>
+                    </div>
+                    <div className="p-4 space-y-4">
+                        {['NIFTY', 'BANKNIFTY'].map(sym => {
+                            // Find ATM keys in prices
+                            const atmKeys = Object.keys(prices).filter(k => k.startsWith(sym) && (k.endsWith('_CE') || k.endsWith('_PE')));
+                            const futPrice = prices[sym + '_FUT'] || prices[sym] || 0;
+
+                            return (
+                                <div key={sym} className="bg-slate-900/50 rounded-xl p-4 border border-slate-700">
+                                    <div className="flex justify-between items-center mb-2 border-b border-slate-800 pb-2">
+                                        <span className="font-bold text-slate-300">{sym} FUT</span>
+                                        <span className="font-mono text-blue-400 font-bold">{futPrice > 0 ? futPrice.toFixed(2) : '---'}</span>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {atmKeys.length > 0 ? atmKeys.sort().map(k => (
+                                            <div key={k} className={`p-2 rounded border ${k.includes('CE') ? 'bg-green-900/10 border-green-900/30' : 'bg-red-900/10 border-red-900/30'}`}>
+                                                <span className={`text-[10px] font-bold block ${k.includes('CE') ? 'text-green-500' : 'text-red-500'}`}>
+                                                    {k.split('_')[2]} ({k.split('_')[1]})
+                                                </span>
+                                                <span className="font-mono text-sm font-bold text-slate-200">
+                                                    {prices[k]?.toFixed(2)}
+                                                </span>
+                                            </div>
+                                        )) : (
+                                            <div className="col-span-2 text-center text-xs text-slate-600 italic py-2">
+                                                Waiting for ATM ticks...
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
             </div>
 
             {/* Right Panel: Trade Guide & Positions */}
@@ -613,21 +656,33 @@ function Dashboard({ prices, signalStatus }) {
                             </thead>
                             <tbody>
                                 {positions.length > 0 ? (
-                                    positions.map((pos) => (
-                                        <tr key={pos.id} className="border-b border-slate-700/50 last:border-0 hover:bg-slate-700/30 transition">
-                                            <td className="px-6 py-4">
-                                                <span className="block font-bold text-slate-200">{pos.trading_symbol}</span>
-                                                <span className="text-xs text-slate-500">{pos.symbol} • {pos.qty} Qty</span>
-                                            </td>
-                                            <td className="px-6 py-4 font-mono text-slate-300">
-                                                ₹{pos.entry_price}
-                                            </td>
-                                            <td className="px-6 py-4 text-right font-mono">
-                                                <span className="block text-green-400">T: {pos.target}</span>
-                                                <span className="block text-red-400">SL: {pos.stop_loss || pos.sl || '0'}</span>
-                                            </td>
-                                        </tr>
-                                    ))
+                                    positions.map((pos) => {
+                                        const liveLtp = prices[pos.trading_symbol] || pos.ltp || 0;
+                                        const pnl = liveLtp > 0 ? (liveLtp - pos.entry_price) * pos.qty : 0;
+                                        return (
+                                            <tr key={pos.id} className="border-b border-slate-700/50 last:border-0 hover:bg-slate-700/30 transition">
+                                                <td className="px-6 py-4">
+                                                    <span className="block font-bold text-slate-200">{pos.trading_symbol}</span>
+                                                    <span className="text-xs text-slate-500">{pos.symbol} • {pos.qty} Qty</span>
+                                                </td>
+                                                <td className="px-6 py-4 font-mono text-slate-300">
+                                                    <div>
+                                                        <span className="text-[10px] text-slate-500 block uppercase">Entry</span>
+                                                        ₹{pos.entry_price}
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4 text-right font-mono">
+                                                    <div className="flex flex-col items-end">
+                                                        <span className={`text-sm font-bold ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                                            {pnl >= 0 ? '+' : ''}{pnl.toFixed(1)}
+                                                        </span>
+                                                        <span className="text-[10px] text-slate-500">LTP: {liveLtp > 0 ? liveLtp.toFixed(1) : '---'}</span>
+                                                        <span className="text-[10px] text-slate-500">T: {pos.target} | SL: {pos.stop_loss || pos.sl || '0'}</span>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
                                 ) : (
                                     <tr>
                                         <td colSpan="3" className="px-6 py-12 text-center text-slate-600">
