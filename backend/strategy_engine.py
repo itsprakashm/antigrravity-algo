@@ -117,8 +117,9 @@ class StrategyEngine:
             body = abs(df_15m['close'] - df_15m['open'])
             avg_body = body.rolling(window=20).mean()
             
-            current_body = body.iloc[-1]
-            current_avg_body = avg_body.iloc[-1]
+            # Safe extraction with None/NaN handling
+            current_body = float(body.iloc[-1]) if pd.notna(body.iloc[-1]) else 0.0
+            current_avg_body = float(avg_body.iloc[-1]) if pd.notna(avg_body.iloc[-1]) else 0.0
             
             # Avoid division by zero or extremely small bodies
             if current_avg_body > 0 and current_body > (1.8 * current_avg_body):
@@ -136,8 +137,12 @@ class StrategyEngine:
                  
             atr_sma = atr_val.rolling(window=20).mean()
             
-            if atr_val.iloc[-1] < atr_sma.iloc[-1]:
-                return 'RANGE_BOUND', f"ATR {atr_val.iloc[-1]:.2f} < Avg {atr_sma.iloc[-1]:.2f}"
+            # Safe extraction
+            current_atr = float(atr_val.iloc[-1]) if pd.notna(atr_val.iloc[-1]) else 999.0
+            current_atr_sma = float(atr_sma.iloc[-1]) if pd.notna(atr_sma.iloc[-1]) else 999.0
+            
+            if current_atr < current_atr_sma:
+                return 'RANGE_BOUND', f"ATR {current_atr:.2f} < Avg {current_atr_sma:.2f}"
             
             # Rule B: Consecutive Supertrend Flips in last 5 candles
             if 'supertrend_dir' in df_15m.columns:
@@ -151,7 +156,7 @@ class StrategyEngine:
             return 'TRENDING', "ATR healthy, no chop, no vol spike"
             
         except Exception as e:
-            logger.error(f"Regime Check Error: {e}")
+            logger.error(f"Regime Check Error: {e}", exc_info=True)
             return 'ERROR', str(e)
 
     def check_entry_signal(self, df_5m, df_15m, symbol):
@@ -213,13 +218,13 @@ class StrategyEngine:
             score_breakdown['supertrend'] = 30
             
             # B. Volume vs SMA (Max 20 Points)
-            vol = last_5m['volume']
-            vol_sma = last_5m['vol_sma']
+            vol = float(last_5m.get('volume', 0) or 0)
+            vol_sma = float(last_5m.get('vol_sma', 0) or 0)
             vol_ratio = vol / vol_sma if vol_sma > 0 else 0
             
             reasons['volume_expansion'] = {
-                'volume': float(vol),
-                'vol_sma': float(vol_sma),
+                'volume': vol,
+                'vol_sma': vol_sma,
                 'status': 'PASS' if vol > vol_sma else 'FAIL'
             }
             
@@ -234,7 +239,9 @@ class StrategyEngine:
             score_breakdown['vol_ratio'] = round(vol_ratio, 2)
             
             # C. RSI Proximity to 50 (Max 20 Points)
-            rsi = last_5m['rsi']
+            rsi = float(last_5m.get('rsi', 50) or 50) # Default to 50 if None
+            if np.isnan(rsi): rsi = 50.0
+            
             rsi_pts = 0
             
             status_rsi = 'Neutral'
@@ -244,7 +251,7 @@ class StrategyEngine:
             elif rsi < 50: status_rsi = 'Bearish'
 
             reasons['rsi_filter'] = {
-                'rsi': float(rsi),
+                'rsi': rsi,
                 'status': 'PASS', # Legacy compatibility
                 'rsistatus': status_rsi
             }
@@ -295,40 +302,92 @@ class StrategyEngine:
     def check_exit_condition(self, position, current_price, current_time, time_exit_str="15:15"):
         """
         Centralized Exit Logic for Live and Backtest.
+        PRIORITY ORDER:
+        1. Trailing SL (most restrictive)
+        2. Hard SL
+        3. Target
+        4. Time Exit
+        
         position: dict with 'side', 'entry', 'sl', 'target', 'trailing_sl'
         """
-        reason = None
-        exit_price = None
+        # Validate current_price
+        if current_price is None or current_price <= 0:
+            return False, None, None
+            
+        side = position['side']
+        sl = float(position.get('sl', 0) or 0)
+        target = float(position.get('target', 0) or 0) if position.get('target') else None
+        trailing_sl = float(position.get('trailing_sl', 0) or 0) if position.get('trailing_sl') else None
         
-        # 1. TIME EXIT
+        # 1️⃣ TRAILING STOP LOSS (HIGHEST PRIORITY)
+        if trailing_sl and trailing_sl > 0:
+            if side == 'BUY':
+                if current_price <= trailing_sl:
+                    return True, trailing_sl, 'TRAILING_STOPLOSS'
+            elif side == 'SELL':
+                if current_price >= trailing_sl:
+                    return True, trailing_sl, 'TRAILING_STOPLOSS'
+        
+        # 2️⃣ HARD STOP LOSS
+        if sl and sl > 0:
+            if side == 'BUY':
+                if current_price <= sl:
+                    return True, sl, 'STOPLOSS'
+            elif side == 'SELL':
+                if current_price >= sl:
+                    return True, sl, 'STOPLOSS'
+        
+        # 3️⃣ TARGET
+        if target and target > 0:
+            if side == 'BUY':
+                if current_price >= target:
+                    return True, current_price, 'TARGET'
+            elif side == 'SELL':
+                if current_price <= target:
+                    return True, current_price, 'TARGET'
+        
+        # 4️⃣ TIME EXIT (LAST)
         exit_time = datetime.strptime(time_exit_str, "%H:%M").time()
         if current_time.time() >= exit_time:
             return True, current_price, 'TIME_EXIT'
-            
-        side = position['side']
-        sl = position['sl']
-        target = position['target']
-        trailing_sl = position.get('trailing_sl', None)
-        
-        # 2. STOP LOSS / TRAILING SL
-        if side == 'BUY':
-            # Check Hard SL or Trailing SL
-            effective_sl = max(sl, trailing_sl) if trailing_sl else sl
-            if current_price <= effective_sl:
-                return True, effective_sl, 'SL_HIT'
-            # Check Target
-            if target and current_price >= target:
-                return True, current_price, 'TARGET_HIT'
-                
-        elif side == 'SELL':
-            effective_sl = min(sl, trailing_sl) if trailing_sl else sl
-            if current_price >= effective_sl:
-                return True, effective_sl, 'SL_HIT'
-            if target and current_price <= target:
-                return True, current_price, 'TARGET_HIT'
                 
         return False, None, None
 
+    def check_reversal_exit(self, df_5m, df_15m, trade_side):
+        """
+        Checks if market reversed on BOTH 5m AND 15m timeframes.
+        Returns True if reversal detected, False otherwise.
+        
+        LOGIC:
+        - BUY trade: Exit if BOTH 5m AND 15m Supertrend turn BEARISH
+        - SELL trade: Exit if BOTH 5m AND 15m Supertrend turn BULLISH
+        """
+        try:
+            if len(df_5m) < 2 or len(df_15m) < 2:
+                return False
+            
+            # Current Supertrend directions
+            st_5m_dir = df_5m['supertrend_dir'].iloc[-1]
+            st_15m_dir = df_15m['supertrend_dir'].iloc[-1]
+            
+            if trade_side == 'BUY':
+                # Exit if BOTH turned bearish (-1)
+                if st_5m_dir == -1 and st_15m_dir == -1:
+                    logger.info("🔄 REVERSAL DETECTED: Both 5m & 15m turned BEARISH (was in BUY trade)")
+                    return True
+            
+            elif trade_side == 'SELL':
+                # Exit if BOTH turned bullish (1)
+                if st_5m_dir == 1 and st_15m_dir == 1:
+                    logger.info("🔄 REVERSAL DETECTED: Both 5m & 15m turned BULLISH (was in SELL trade)")
+                    return True
+            
+            return False
+            
+        except Exception as e:
+            logger.error(f"Reversal Check Error: {e}")
+            return False
+    
     def calculate_adx(self, df, period=14):
         """
         Computes ADX (Average Directional Index)

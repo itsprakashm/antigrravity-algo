@@ -24,11 +24,11 @@ function App() {
         // Initialize Socket.IO connection inside component
         console.log('🔌 Initializing WebSocket connection...');
         const newSocket = io(API_URL, {
-            transports: ['polling', 'websocket'],
+            transports: ['websocket', 'polling'], // Prioritize websocket for immediate updates
             upgrade: true,
             reconnection: true,
-            reconnectionDelay: 1000,
-            reconnectionAttempts: 5
+            reconnectionDelay: 500, // Faster reconnection
+            reconnectionAttempts: 10
         });
 
         setSocket(newSocket);
@@ -50,16 +50,22 @@ function App() {
         });
 
         newSocket.on('price_update', (data) => {
-            console.log('📊 Price Update Received:', data);
-            if (data && data.symbol && data.price) {
-                console.log(`Updating ${data.symbol}: ${data.price}`);
+            console.log('📊 [WS] Price Update Received:', data);
+            if (data && data.symbol && typeof data.price === 'number') {
+                console.log(`✅ [WS] Updating ${data.symbol}: ${data.price}`);
                 setPrices(prev => {
-                    const updated = { ...prev, [data.symbol]: data.price };
-                    console.log('Updated prices state:', updated);
+                    // Always create new object to ensure React detects change
+                    const updated = {
+                        NIFTY: prev.NIFTY || 0,
+                        BANKNIFTY: prev.BANKNIFTY || 0,
+                        [data.symbol]: data.price,
+                        _timestamp: Date.now() // Force re-render
+                    };
+                    console.log('✓ [STATE] Prices updated:', updated);
                     return updated;
                 });
             } else {
-                console.warn('⚠️ Invalid price data:', data);
+                console.warn('⚠️ [WS] Invalid price data:', data);
             }
         });
 
@@ -396,8 +402,8 @@ function Dashboard({ prices, signalStatus }) {
                                         <div className="h-1 w-24 bg-slate-700 rounded-full relative">
                                             <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-blue-500 rounded-full shadow-lg shadow-blue-500/50"></div>
                                         </div>
-                                        <span className="text-xs font-mono font-medium text-blue-300 mt-1">
-                                            LTP: {targets.current.toFixed(0)}
+                                        <span className={`text-xs font-mono font-bold mt-1 transition-colors ${prices[symbol] > 0 ? 'text-blue-300' : 'text-slate-500'}`}>
+                                            LTP: {prices[symbol] ? Number(prices[symbol]).toFixed(2) : (targets.current?.toFixed(2) || '---')}
                                         </span>
                                     </div>
 

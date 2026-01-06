@@ -68,6 +68,13 @@ const MarketTrend = ({ prices, signalStatus }) => {
                         {prices.NIFTY ? Number(prices.NIFTY).toFixed(2) : '---'}
                     </span>
                 </div>
+
+                <div className="flex items-center">
+                    <span className="text-slate-500 mr-2">BANK NIFTY:</span>
+                    <span className={Number(prices.BANKNIFTY) > 0 ? 'text-white' : 'text-slate-600'}>
+                        {prices.BANKNIFTY ? Number(prices.BANKNIFTY).toFixed(2) : '---'}
+                    </span>
+                </div>
             </div>
 
             {/* Gradient Fade for text safety */}

@@ -27,6 +27,15 @@ class LiveTradingEngine:
         self.snapshot_history = {}
         self.latest_snapshot = {}
         
+        # LTP Cache to prevent rate limit violations
+        # Angel One limit: 10 req/sec, 500 req/min, 5000 req/hour
+        self.ltp_cache = {}  # {token: {'price': float, 'timestamp': datetime}}
+        self.ltp_cache_ttl = 2  # seconds (allows max 0.5 req/sec per token)
+        
+        # Greeks Cache (1 req/sec limit, no minute/hour limit)
+        self.greeks_cache = {}  # {f"{symbol}:{expiry}": {'data': list, 'timestamp': datetime}}
+        self.greeks_cache_ttl = 60  # 1 minute (Greeks don't change rapidly)
+        
         for loop_sym in ['NIFTY', 'BANKNIFTY']:
             self.signals[loop_sym] = {
                 'direction': 'NONE',
@@ -215,6 +224,12 @@ class LiveTradingEngine:
                 df_15m['date'] = pd.to_datetime(df_15m['date'])
                 df_15m.set_index('date', inplace=True)
                 
+                # Sanitize Data
+                numeric_cols = ['open', 'high', 'low', 'close', 'volume']
+                for col in numeric_cols:
+                    if col in df_15m.columns:
+                        df_15m[col] = pd.to_numeric(df_15m[col], errors='coerce').fillna(0)
+                
                 if len(df_15m) > 20: 
                     # Calculate ADX
                     adx_series = self.strategy.calculate_adx(df_15m)
@@ -293,19 +308,73 @@ class LiveTradingEngine:
             db.session.commit()
             position['trailing_sl'] = new_sl 
 
-        # 2. Check Exit Condition
+        # 2. Check Standard Exit Conditions (TSL, SL, Target, Time)
         should_exit, exit_price, reason = self.strategy.check_exit_condition(
             position, current_opt_price, now
         )
         
+        # 3. Check Reversal Exit (if standard exits not triggered)
+        if not should_exit:
+            try:
+                # Fetch live data for reversal check
+                fut_token, fut_inst = get_current_futures_token(symbol, now.date())
+                if fut_token:
+                    from_date = (now - timedelta(days=3)).strftime('%Y-%m-%d %H:%M')
+                    to_date = now.strftime('%Y-%m-%d %H:%M')
+                    
+                    # 5m data
+                    val_5m = self.auth.get_instance().getCandleData({
+                        "exchange": fut_inst.exchange,
+                        "symboltoken": fut_token,
+                        "interval": "FIVE_MINUTE",
+                        "fromdate": from_date,
+                        "todate": to_date
+                    })
+                    
+                    if val_5m and val_5m.get('data'):
+                        df_5m = pd.DataFrame(val_5m['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
+                        df_5m['date'] = pd.to_datetime(df_5m['date'])
+                        df_5m.set_index('date', inplace=True)
+                        
+                        # Sanitize
+                        for col in ['open', 'high', 'low', 'close', 'volume']:
+                            if col in df_5m.columns:
+                                df_5m[col] = pd.to_numeric(df_5m[col], errors='coerce').fillna(0)
+                        
+                        # Resample to 15m
+                        df_15m = df_5m.resample('15min').agg({
+                            'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last', 'volume': 'sum'
+                        }).dropna()
+                        
+                        # Calculate indicators
+                        df_5m = self.strategy.calculate_indicators(df_5m)
+                        df_15m = self.strategy.calculate_indicators(df_15m)
+                        
+                        # Check reversal
+                        if self.strategy.check_reversal_exit(df_5m, df_15m, trade.side):
+                            should_exit = True
+                            exit_price = current_opt_price
+                            reason = 'REVERSAL_EXIT'
+                            logger.info(f"🔄 REVERSAL EXIT triggered for {symbol}")
+                            
+            except Exception as e:
+                logger.error(f"Reversal check failed in handle_open_trade: {e}")
+        
+        # 4. Execute Exit if Triggered
         if should_exit:
-            logger.info(f"🚨 EXIT SIGNAL ({symbol}): {reason} at {current_opt_price}")
-            if self.execution.close_position(trade.id, current_opt_price, reason):
-                # Telegram Notification with Price
-                msg = (f"🔴 *EXIT SIGNAL* ({symbol})\n"
+            logger.info(f"🚨 EXIT SIGNAL ({symbol}): {reason} at {exit_price}")
+            if self.execution.close_position(trade.id, exit_price, reason):
+                # Fetch updated trade to get P&L (calculated by execution manager)
+                closed_trade = TradeInfo.query.get(trade.id)
+                pnl = closed_trade.pnl if closed_trade and closed_trade.pnl else 0
+                
+                # Enhanced Telegram Exit Notification (with P&L)
+                msg = (f"🔴 *TRADE EXITED*\n"
+                       f"Instrument: {symbol}\n"
                        f"Symbol: `{trade.trading_symbol}`\n"
-                       f"Exit Price: ₹{current_opt_price}\n"
-                       f"Reason: {reason}\n"
+                       f"Exit Price: ₹{exit_price:.2f}\n"
+                       f"Exit Reason: {reason}\n"
+                       f"P&L: ₹{pnl:+.2f}\n"
                        f"Time: {now.strftime('%H:%M:%S')}")
                 send_telegram_message(msg)
 
@@ -345,6 +414,12 @@ class LiveTradingEngine:
         df_5m = pd.DataFrame(val['data'], columns=['date', 'open', 'high', 'low', 'close', 'volume'])
         df_5m['date'] = pd.to_datetime(df_5m['date'])
         df_5m.set_index('date', inplace=True)
+        
+        # Sanitize Data: Ensure numeric types and handle None/NaN
+        numeric_cols = ['open', 'high', 'low', 'close', 'volume']
+        for col in numeric_cols:
+            if col in df_5m.columns:
+                df_5m[col] = pd.to_numeric(df_5m[col], errors='coerce').fillna(0)
         
         df_15m = df_5m.resample('15min').agg({
             'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last', 'volume': 'sum'
@@ -583,29 +658,25 @@ class LiveTradingEngine:
                 )
                 
                 if trade:
-                    # SL: 10%
-                    trade.stop_loss = entry_price * 0.90
-                    trade.entry_reason = f"FUT {current_futures_price} | {reasons}"
+                    # Calculate SL, Target, and Trailing SL
+                    trade.stop_loss = entry_price * 0.90  # 10% SL
+                    risk = entry_price - trade.stop_loss
+                    trade.target = entry_price + (2 * risk)  # 2R Target
+                    trade.trailing_sl = trade.stop_loss  # Initialize TSL at SL
+                    trade.entry_reason = f"FUT {current_futures_price} | Score:{total_score}"
                     db.session.commit()
                     
-                    # Detailed Telegram Notification
-                    # Extract key params from reasons if available or just dump
-                    
-                    rsi_val = reasons.get('rsi_filter', {}).get('rsi', 'N/A')
-                    trend_status = reasons.get('trend_alignment', {}).get('status', 'N/A')
-                    vol_status = reasons.get('volume_expansion', {}).get('status', 'N/A')
-                    
-                    msg = (f"🟢 *ENTRY SIGNAL* ({symbol})\n"
-                           f"Strategy: Supertrend + RSI + Volume\n"
-                           f"Signal: *{signal}*\n"
+                    # Enhanced Telegram Entry Notification (with Target & SL)
+                    msg = (f"🟢 *BUY TRADE PLACED*\n"
+                           f"Instrument: {symbol}\n"
                            f"Symbol: `{instrument.name}`\n"
-                           f"Price: ₹{entry_price}\n"
-                           f"SL: ₹{trade.stop_loss:.2f}\n"
+                           f"Entry: ₹{entry_price:.2f}\n"
+                           f"Target: ₹{trade.target:.2f}\n"
+                           f"Stop Loss: ₹{trade.stop_loss:.2f}\n"
+                           f"Trailing SL: ₹{trade.trailing_sl:.2f}\n"
                            f"-----------------------\n"
+                           f"Entry Score: {total_score}/100\n"
                            f"Futures Price: {current_futures_price}\n"
-                           f"RSI: {rsi_val}\n"
-                           f"Trend: {trend_status}\n"
-                           f"Volume: {vol_status}\n"
                            f"Time: {now.strftime('%H:%M:%S')}")
                     send_telegram_message(msg)
             else:
@@ -613,43 +684,108 @@ class LiveTradingEngine:
 
     def get_option_delta(self, symbol, expiry_date, target_strike=None, option_type=None):
         """
-        Calls Angel One Option Greek API via AngelAuth.
+        Calls Angel One Option Greek API via AngelAuth with intelligent caching.
         Filters for specific strike and option type if provided.
+        
+        Angel One Limits: 1 req/sec (STRICT)
+        With 60s TTL: Max 2 instruments = 2 calls/min = negligible usage
         """
         try:
-            # Format: 26SEP2025
+            now = datetime.now()
             expiry_str = expiry_date.strftime("%d%b%Y").upper()
+            cache_key = f"{symbol}:{expiry_str}"
+            
+            # Check cache (60s TTL - Greeks change slowly)
+            if cache_key in self.greeks_cache:
+                cached = self.greeks_cache[cache_key]
+                age = (now - cached['timestamp']).total_seconds()
+                if age < self.greeks_cache_ttl:
+                    logger.debug(f"Greeks Cache Hit: {cache_key} (age: {age:.1f}s)")
+                    greeks_list = cached['data']
+                    
+                    # Process cached data
+                    if target_strike and option_type:
+                        for item in greeks_list:
+                            item_strike = float(item.get('strikePrice', 0))
+                            item_type = item.get('optionType', '')
+                            
+                            if abs(item_strike - target_strike) < 0.1 and item_type == option_type:
+                                return float(item.get('delta', 0.5))
+                        
+                        logger.warning(f"Exact strike {target_strike} {option_type} not found in cached Greek Data")
+                        return 0.5
+                    
+                    return 0.5
+            
+            # Cache miss - fetch from API
+            logger.debug(f"Greeks API Call: {symbol} {expiry_str}")
             res_data = self.auth.get_option_greeks(symbol, expiry_str)
             
             if res_data.get('status') and res_data.get('data'):
                 greeks_list = res_data['data']
                 
+                # Store in cache
+                self.greeks_cache[cache_key] = {
+                    'data': greeks_list,
+                    'timestamp': now
+                }
+                
                 # If target strike provided, find it
                 if target_strike and option_type:
                     for item in greeks_list:
-                        # Angel strikePrice might be float or str.
                         item_strike = float(item.get('strikePrice', 0))
                         item_type = item.get('optionType', '')
                         
                         if abs(item_strike - target_strike) < 0.1 and item_type == option_type:
                             return float(item.get('delta', 0.5))
                             
-                    # If exact not found, fallback to first or existing logic
                     logger.warning(f"Exact strike {target_strike} {option_type} not found in Greek Data")
                     return 0.5
                 
-                # Fallback: Return 0.5 if no target specified (Legacy support)
-                return 0.5 
+                return 0.5
                 
         except Exception as e:
             logger.error(f"Error fetching option delta: {e}")
-        return 0.5 # Default Pass
+        return 0.5  # Default Pass
 
     def get_ltp(self, token, symbol, exchange='NFO'):
+        """
+        Get LTP with intelligent caching to prevent rate limit violations.
+        
+        Angel One Limits:
+        - 10 req/sec
+        - 500 req/min  
+        - 5000 req/hour
+        
+        With 2s TTL cache:
+        - Max 0.5 req/sec per token
+        - 30 req/min per token
+        - 1800 req/hour per token
+        
+        For 2 open positions: 3600 calls/hour = 72% of limit (SAFE)
+        """
         try:
+            now = datetime.now()
+            cache_key = f"{exchange}:{token}"
+            
+            # Check cache
+            if cache_key in self.ltp_cache:
+                cached = self.ltp_cache[cache_key]
+                age = (now - cached['timestamp']).total_seconds()
+                if age < self.ltp_cache_ttl:
+                    logger.debug(f"LTP Cache Hit: {symbol} = {cached['price']} (age: {age:.1f}s)")
+                    return cached['price']
+            
+            # Cache miss or expired - fetch from API
+            logger.debug(f"LTP API Call: {symbol} ({token})")
             res = self.auth.get_instance().ltpData(exchange, symbol, token)
             if res and 'data' in res:
-                return res['data']['ltp']
+                price = res['data']['ltp']
+                self.ltp_cache[cache_key] = {
+                    'price': price,
+                    'timestamp': now
+                }
+                return price
         except Exception as e:
             logger.error(f"Error fetching LTP for {symbol} ({token}): {e}")
         return 0.0
