@@ -96,18 +96,95 @@ class StrategyEngine:
             logger.error(f"Indicator Error: {e}")
             return df
 
+    def classify_market_regime(self, df_15m):
+        """
+        Classifies market into: TRENDING, RANGE-BOUND, HIGH-VOLATILITY
+        Based on 15m Charts provided.
+        """
+        try:
+            # Need minimum data for 20MA
+            if len(df_15m) < 25:
+                return 'UNKNOWN', "Insufficient Data for Regime (Need 25+)"
+
+            curr = df_15m.iloc[-1]
+            
+            # 1. HIGH VOLATILITY / NEWS CHECK
+            # Rule: 15m candle body > 1.8 * Avg Body (20)
+            # Ensure 'open' exists
+            if 'open' not in df_15m.columns:
+                 return 'UNKNOWN', "Open price missing"
+                 
+            body = abs(df_15m['close'] - df_15m['open'])
+            avg_body = body.rolling(window=20).mean()
+            
+            current_body = body.iloc[-1]
+            current_avg_body = avg_body.iloc[-1]
+            
+            # Avoid division by zero or extremely small bodies
+            if current_avg_body > 0 and current_body > (1.8 * current_avg_body):
+                return 'HIGH_VOLATILITY', f"Candle body {current_body:.2f} > 1.8x Avg {current_avg_body:.2f}"
+
+            # 2. RANGE BOUND CHECK
+            # Rule A: ATR(15m) < ATR_SMA(20)
+            # Assumes 'atr' is already calculated in df_15m by calculate_indicators
+            if 'atr' not in df_15m.columns:
+                 # Fallback calculation if not present
+                 atr_series = self.calculate_atr(df_15m)
+                 atr_val = atr_series
+            else:
+                 atr_val = df_15m['atr']
+                 
+            atr_sma = atr_val.rolling(window=20).mean()
+            
+            if atr_val.iloc[-1] < atr_sma.iloc[-1]:
+                return 'RANGE_BOUND', f"ATR {atr_val.iloc[-1]:.2f} < Avg {atr_sma.iloc[-1]:.2f}"
+            
+            # Rule B: Consecutive Supertrend Flips in last 5 candles
+            if 'supertrend_dir' in df_15m.columns:
+                recent_dirs = df_15m['supertrend_dir'].tail(5)
+                # Count changes: non-zero diff
+                flips = (recent_dirs.diff().abs() > 0).sum()
+                if flips >= 2: # e.g. 1 -> -1 -> 1 is 2 flips
+                     return 'RANGE_BOUND', f"Supertrend flips: {flips} in last 5 candles"
+            
+            # 3. TRENDING
+            return 'TRENDING', "ATR healthy, no chop, no vol spike"
+            
+        except Exception as e:
+            logger.error(f"Regime Check Error: {e}")
+            return 'ERROR', str(e)
+
     def check_entry_signal(self, df_5m, df_15m, symbol):
         """
         Signal Generation (FUTURES ONLY)
         Returns: (signal, reasons)
+        - Market Regime Filter (NEW)
         - Trend (Supertrend)
         - Volume Expansion
         - RSI (Avoid Extremes)
         """
         reasons = {}
         try:
-            if len(df_5m) < 30 or len(df_15m) < 10:
-                reasons['data_length'] = f"Insufficient data: 5m={len(df_5m)}, 15m={len(df_15m)} (min 5m=30, 15m=10 required)"
+            # Increased data requirement for Regime Check (20 period MA)
+            market_regime, regime_reason = self.classify_market_regime(df_15m)
+            reasons['market_regime'] = {
+                'status': market_regime,
+                'reason': regime_reason
+            }
+            
+            # STRICT REGIME FILTER
+            if market_regime == 'HIGH_VOLATILITY':
+                return None, reasons # STOP TRADING
+            
+            if market_regime == 'RANGE_BOUND':
+                 return None, reasons # STOP TRADING (Strict)
+            
+            # Fallback if unknown (insufficient data), proceed with caution or block?
+            # Strategy usually needs data. If unknown because of len < 25, 
+            # but line below checks len < 30.
+            
+            if len(df_5m) < 30 or len(df_15m) < 25:
+                reasons['data_length'] = f"Insufficient data: 5m={len(df_5m)}, 15m={len(df_15m)} (min 5m=30, 15m=25 required)"
                 return None, reasons
                 
             last_5m = df_5m.iloc[-1]
@@ -123,50 +200,97 @@ class StrategyEngine:
                 'status': 'PASS' if trend_5m == trend_15m else 'FAIL'
             }
             
-            # 2. Volume Expansion (Current Volume > SMA 20)
+            if trend_5m != trend_15m:
+                return None, reasons
+                
+            # 2. ENTRY SCORE CALCULATION (0-100)
+            score = 0
+            score_breakdown = {}
+            
+            # A. Supertrend Alignment (30 Points)
+            # We already passed the hard check above, so we have alignment.
+            score += 30
+            score_breakdown['supertrend'] = 30
+            
+            # B. Volume vs SMA (Max 20 Points)
             vol = last_5m['volume']
             vol_sma = last_5m['vol_sma']
+            vol_ratio = vol / vol_sma if vol_sma > 0 else 0
             
             reasons['volume_expansion'] = {
                 'volume': float(vol),
                 'vol_sma': float(vol_sma),
                 'status': 'PASS' if vol > vol_sma else 'FAIL'
             }
-
-            # 3. RSI Filter (Avoid 70 / 30 zones)
+            
+            vol_pts = 0
+            if vol_ratio >= 1.5:
+                vol_pts = 20
+            elif vol_ratio >= 1.2:
+                vol_pts = 10
+            
+            score += vol_pts
+            score_breakdown['volume'] = vol_pts
+            score_breakdown['vol_ratio'] = round(vol_ratio, 2)
+            
+            # C. RSI Proximity to 50 (Max 20 Points)
             rsi = last_5m['rsi']
+            rsi_pts = 0
+            
+            status_rsi = 'Neutral'
+            if rsi > 70: status_rsi = 'Overbought'
+            elif rsi < 30: status_rsi = 'Oversold'
+            elif rsi > 50: status_rsi = 'Bullish'
+            elif rsi < 50: status_rsi = 'Bearish'
+
             reasons['rsi_filter'] = {
                 'rsi': float(rsi),
-                'status': 'PASS' if 30 < rsi < 70 else 'FAIL'
+                'status': 'PASS', # Legacy compatibility
+                'rsistatus': status_rsi
             }
             
-            # Final Signal Decision
-            if trend_5m == trend_15m:
-                if vol > vol_sma:
-                    if trend_5m == 1: # Bullish
-                        if 30 < rsi < 70:
-                            return 'BUY', reasons
-                    elif trend_5m == -1: # Bearish
-                        if 30 < rsi < 70:
-                            return 'SELL', reasons
-                        
-            return None, reasons
+            if 45 <= rsi <= 55:
+                rsi_pts = 20
+            elif (40 <= rsi < 45) or (55 < rsi <= 60):
+                rsi_pts = 10
+                
+            score += rsi_pts
+            score_breakdown['rsi'] = rsi_pts
+            score_breakdown['rsi_val'] = round(rsi, 2)
+            
+            # Store Partial Score for Live Engine (Delta added later)
+            reasons['futures_score'] = score
+            reasons['score_breakdown'] = score_breakdown
+            
+            # Determine Direction
+            if trend_5m == 1:
+                return 'BUY', reasons
+            else:
+                return 'SELL', reasons
         except Exception as e:
             logger.error(f"Signal Check Error: {e}")
             reasons['error'] = str(e)
             return None, reasons
 
-    def check_greeks(self, delta):
+    def calculate_delta_score(self, delta):
         """
-        Greeks Filter: Delta in [0.4, 0.6]
+        Delta closeness to 0.5:
+        - 0.45 <= delta <= 0.55 -> 20 points
+        - 0.40 <= delta < 0.45 or 0.55 < delta <= 0.60 -> 10 points
         """
         try:
-            # Absolute delta check
-            if 0.4 <= abs(delta) <= 0.6:
-                return True
-            return False
+            d = abs(delta)
+            if 0.45 <= d <= 0.55:
+                return 20
+            elif (0.40 <= d < 0.45) or (0.55 < d <= 0.60):
+                return 10
+            return 0
         except:
-            return False
+            return 0
+
+    def check_greeks(self, delta):
+        # Legacy method kept for compatibility, but logic moved to score
+        return True
 
     def check_exit_condition(self, position, current_price, current_time, time_exit_str="15:15"):
         """
@@ -205,36 +329,88 @@ class StrategyEngine:
                 
         return False, None, None
 
-    def update_trailing_sl(self, position, current_price):
+    def calculate_adx(self, df, period=14):
         """
-        updates trailing SL based on price movement.
+        Computes ADX (Average Directional Index)
+        """
+        try:
+            plus_dm = df['high'].diff()
+            minus_dm = df['low'].diff()
+            plus_dm[plus_dm < 0] = 0
+            minus_dm[minus_dm > 0] = 0
+            
+            tr1 = df['high'] - df['low']
+            tr2 = abs(df['high'] - df['close'].shift(1))
+            tr3 = abs(df['low'] - df['close'].shift(1))
+            tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+            
+            atr = tr.rolling(period).mean()
+            
+            plus_di = 100 * (plus_dm.ewm(alpha=1/period).mean() / atr)
+            minus_di = 100 * (abs(minus_dm).ewm(alpha=1/period).mean() / atr)
+            
+            dx = 100 * abs(plus_di - minus_di) / (plus_di + minus_di)
+            adx = dx.rolling(period).mean()
+            return adx
+        except Exception:
+            return pd.Series(0, index=df.index)
+
+    def update_trailing_sl(self, position, current_price, trend_strength='WEAK'):
+        """
+        Updates trailing SL based on price movement and Market State.
+        Rules:
+        - 1R Profit -> SL min at Breakeven
+        - Strong Trend -> Trail Slower (Wider gap)
+        - Weak Trend -> Trail Aggressively (Tight gap)
         """
         side = position['side']
         entry = position['entry']
-        current_sl = position.get('trailing_sl', position['sl'])
+        sl = position['sl']
+        current_sl = position.get('trailing_sl', sl)
         
-        # Simple Trailing: Lock profit for every 1% move? 
-        # Or Supertrend based trailing?
-        # User Req: "Trailing SL locks profit progressively"
+        # 1. Calculate Risk (1R)
+        risk = abs(entry - sl)
+        if risk == 0: risk = entry * 0.05 # Fallback 5%
         
-        # Implementation: Standard Fixed Step Trailing
-        # If price moves X points in favor, move SL by X points.
+        # 2. Check 1R Breakeven Rule
+        profit = (current_price - entry) if side == 'BUY' else (entry - current_price)
         
-        step = entry * 0.005 # 0.5% Step
+        if profit >= risk:
+            # Trade is >= 1R in profit. 
+            # ABSOLUTE RULE: SL must never be below Breakeven (Entry)
+            if side == 'BUY':
+                current_sl = max(current_sl, entry)
+            else:
+                current_sl = min(current_sl, entry)
+                
+        # 3. Dynamic Trailing Gap
+        # Strong Trend (ADX Rising) -> Trail Slower (Let it breathe)
+        # Weak/Choppy -> Trail Aggressively (Lock profits)
+        
+        if trend_strength == 'STRONG':
+            # Wide Trailing: 1.5% distance or similar (Trail 0.5% for 1% move approx strategy)
+            # Implemented as Fixed Distance of 1.5R or Percentage
+            # User req: "0.5% trail for 1% move" -> This implies proportional trailing which is complex in tick logic
+            # Simplified: Use a Wider Gap. 
+            gap_pct = 0.015 # 1.5% Gap
+        else:
+            # Aggressive: Tight Gap
+            gap_pct = 0.005 # 0.5% Gap
+            
+        trail_gap = entry * gap_pct
         
         if side == 'BUY':
-            if current_price > entry + step:
-                # If we are in profit
-                new_sl = current_price - step # Keep SL at 0.5% distance
-                if new_sl > current_sl:
-                    return new_sl
-                    
+            potential_new_sl = current_price - trail_gap
+            # Only move SL UP
+            if potential_new_sl > current_sl:
+                return potential_new_sl
+                
         elif side == 'SELL':
-            if current_price < entry - step:
-                new_sl = current_price + step
-                if new_sl < current_sl:
-                    return new_sl
-                    
+            potential_new_sl = current_price + trail_gap
+            # Only move SL DOWN
+            if potential_new_sl < current_sl:
+                return potential_new_sl
+                
         return current_sl
 
     def get_atm_strike(self, spot_price, step=50):
