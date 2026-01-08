@@ -156,16 +156,18 @@ class BacktestEngine:
                 est_opt_price = entry_price_fut * 0.05 # Rough Premium approx
                 
                 position = {
+                    'instrument_type': 'OPTION',  # CRITICAL: Mark as options trade
                     'side': signal,
                     'entry': est_opt_price,
-                    'sl': est_opt_price * 0.90, # 10% SL
-                    'target': 0,
+                    'sl': est_opt_price * 0.90,  # 10% SL
+                    'target': est_opt_price * 1.20,  # 20% target (2R)
                     'trailing_sl': est_opt_price * 0.90,
                     'quantity': 50,
                     'entry_time': timestamp,
                     'strike': atm_strike,
                     'option_type': option_type,
-                    'trading_symbol': trading_symbol
+                    'trading_symbol': trading_symbol,
+                    'breakeven_triggered': False
                 }
                 
                 day_log['events'].append({
@@ -203,12 +205,14 @@ class BacktestEngine:
                     new_sl = self.strategy.update_trailing_sl(position, est_current_opt)
                     if new_sl: position['trailing_sl'] = new_sl
                     
-                    should_exit, exit_price, reason = self.strategy.check_exit_condition(
+                    should_exit, exit_level, last_price, reason = self.strategy.check_exit_condition(
                         position, est_current_opt, future_time
                     )
                     
                     if should_exit:
-                         pnl = (exit_price - position['entry']) * position['quantity']
+                         # Use exit_level if available, else last_price
+                         fill_price = exit_level if exit_level is not None else last_price
+                         pnl = (fill_price - position['entry']) * position['quantity']
                          
                          day_log['events'].append({
                              'time': str(future_time),

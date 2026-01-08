@@ -26,8 +26,9 @@ logger = logging.getLogger(__name__)
 # Dedicated logger for Request/Response tracing
 ws_trace_logger = logging.getLogger('websocket_trace')
 ws_trace_logger.setLevel(logging.DEBUG)
+ws_trace_logger.propagate = False  # Prevent propagation to root logger (console)
 if not ws_trace_logger.handlers:
-    fh = logging.FileHandler("websocket_request.log")
+    fh = logging.FileHandler("websocket_request.log", encoding='utf-8')
     fh.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
     ws_trace_logger.addHandler(fh)
 
@@ -285,7 +286,7 @@ class WebSocketPriceService:
                     'price': ltp,
                     'timestamp': datetime.now()
                 }
-                
+
             # Emit to frontend via SocketIO
             if symbol:
                 self.socketio.emit('price_update', {

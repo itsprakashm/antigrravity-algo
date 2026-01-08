@@ -279,11 +279,13 @@ class LiveTradingEngine:
 
         # 1. Update Trailing SL
         position = {
+            'instrument_type': 'OPTION',  # CRITICAL: Mark as options trade
             'side': trade.side,
             'entry': trade.entry_price,
             'sl': trade.stop_loss if trade.stop_loss else 0,
             'target': trade.target if trade.target else 0,
-            'trailing_sl': trade.trailing_sl
+            'trailing_sl': trade.trailing_sl,
+            'breakeven_triggered': getattr(trade, 'breakeven_triggered', False)
         }
         
         # Dynamic Trailing based on Market Trend
@@ -293,10 +295,16 @@ class LiveTradingEngine:
         if new_sl and new_sl != trade.trailing_sl:
             trade.trailing_sl = new_sl
             db.session.commit()
-            position['trailing_sl'] = new_sl 
+            position['trailing_sl'] = new_sl
+            
+            # Persist breakeven flag if set
+            if position.get('breakeven_triggered') and not getattr(trade, 'breakeven_triggered', False):
+                trade.breakeven_triggered = position['breakeven_triggered']
+                db.session.commit()
 
         # 2. Check Standard Exit Conditions (TSL, SL, Target, Time)
-        should_exit, exit_price, reason = self.strategy.check_exit_condition(
+        # Returns: (should_exit, exit_level, last_price, reason)
+        should_exit, exit_level, last_price, reason = self.strategy.check_exit_condition(
             position, current_opt_price, now
         )
         
@@ -308,8 +316,13 @@ class LiveTradingEngine:
         
         # 4. Execute Exit if Triggered
         if should_exit:
-            logger.info(f"🚨 EXIT SIGNAL ({symbol}): {reason} at {exit_price}")
-            if self.execution.close_position(trade.id, exit_price, reason):
+            # Use exit_level for theoretical level, last_price for actual fill
+            # For time exits, exit_level is None (broker determines fill)
+            fill_price = exit_level if exit_level is not None else last_price
+            
+            logger.info(f"🚨 EXIT SIGNAL ({symbol}): {reason} at ₹{fill_price:.2f} (last: ₹{last_price:.2f})")
+            
+            if self.execution.close_position(trade.id, fill_price, reason):
                 # Fetch updated trade to get P&L (calculated by execution manager)
                 closed_trade = TradeInfo.query.get(trade.id)
                 pnl = closed_trade.pnl if closed_trade and closed_trade.pnl else 0
@@ -318,7 +331,7 @@ class LiveTradingEngine:
                 msg = (f"🔴 *TRADE EXITED*\n"
                        f"Instrument: {symbol}\n"
                        f"Symbol: `{trade.trading_symbol}`\n"
-                       f"Exit Price: ₹{exit_price:.2f}\n"
+                       f"Exit Price: ₹{fill_price:.2f}\n"
                        f"Exit Reason: `{reason}`\n"
                        f"P&L: ₹{pnl:+.2f}\n"
                        f"Time: {now.strftime('%H:%M:%S')}")
@@ -583,22 +596,40 @@ class LiveTradingEngine:
                 entry_price = opt_ltp
                 qty = Config.INSTRUMENTS[symbol]['lot_size']
                 
+                # === CRITICAL: ORDER SIDE MUST MATCH SIGNAL ===
+                # BUY signal -> BUY CE option (bullish)
+                # SELL signal -> BUY PE option (bearish, but we BUY the put)
+                # In options trading, we always BUY the option (CE or PE)
+                # The signal determines WHICH option to buy, not the order side
+                order_side = 'BUY'  # Always BUY options (never SELL/write options)
+                
                 trade = self.execution.place_order(
-                    symbol=trading_symbol, token=token, side='BUY', 
+                    symbol=trading_symbol, token=token, side=order_side, 
                     quantity=qty, price=entry_price 
                 )
                 
                 if trade:
-                    # Calculate SL, Target, and Trailing SL
-                    trade.stop_loss = entry_price * 0.90  # 10% SL
+                    # === DIRECTION-AWARE SL/TARGET CALCULATION ===
+                    # Store the STRATEGY side (BUY/SELL) for exit logic
+                    trade.side = signal  # 'BUY' or 'SELL' (strategy direction)
+                    
+                    # For option buying, SL/Target are always based on premium movement
+                    # BUY signal (CE): Premium increases = profit
+                    # SELL signal (PE): Premium increases = profit
+                    # Both use same SL/Target logic relative to entry premium
+                    
+                    trade.stop_loss = entry_price * 0.90  # 10% SL (premium drops 10%)
                     risk = entry_price - trade.stop_loss
-                    trade.target = entry_price + (2 * risk)  # 2R Target
+                    trade.target = entry_price + (2 * risk)  # 2R Target (premium rises 20%)
                     trade.trailing_sl = trade.stop_loss  # Initialize TSL at SL
                     trade.entry_reason = f"FUT {current_futures_price} | Score:{total_score}"
                     db.session.commit()
                     
-                    # Enhanced Telegram Entry Notification (with Target & SL)
-                    msg = (f"🟢 *BUY TRADE PLACED*\n"
+                    # === TELEGRAM NOTIFICATION (DIRECTION-AWARE) ===
+                    signal_emoji = "🟢" if signal == 'BUY' else "🔴"
+                    signal_label = "BULLISH (CE)" if signal == 'BUY' else "BEARISH (PE)"
+                    
+                    msg = (f"{signal_emoji} *{signal} TRADE PLACED* ({signal_label})\n"
                            f"Instrument: {symbol}\n"
                            f"Symbol: `{trading_symbol}`\n"
                            f"Entry: ₹{entry_price:.2f}\n"

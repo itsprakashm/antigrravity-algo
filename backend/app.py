@@ -11,6 +11,14 @@ import threading
 import time
 from datetime import datetime
 from api_debug_logger import api_logger
+import sys
+import os
+if sys.platform.startswith('win'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except Exception as e:
+        print(f"Warning: Failed to set UTF-8 encoding: {e}")
 
 # Setup Logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
@@ -23,8 +31,8 @@ from flask_socketio import SocketIO, emit
 
 app = Flask(__name__)
 app.config.from_object(ProductionConfig)
-CORS(app)
-socketio = SocketIO(app, cors_allowed_origins="*")
+CORS(app, resources={r"/*": {"origins": "*"}})
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
 @app.errorhandler(500)
 def internal_error(error):
@@ -102,11 +110,27 @@ pcr_service = PCRService(angel_auth, greeks_service)
 
 @app.route('/health', methods=['GET'])
 def health():
+    # Self-Healing: If logged in but WS dead, try to restart
+    ws_status = ws_price_service.is_connected()
+    if angel_auth.auth_data.get('jwtToken') and not ws_status:
+        if not ws_price_service.running:
+             logger.warning("🚑 Self-Healing: Restarting WebSocket service...")
+             threading.Thread(target=ws_price_service.start, daemon=True).start()
+
     return jsonify({
         'status': 'ok', 
         'mode': 'PAPER' if execution_manager.is_paper else 'LIVE',
-        'ws_connected': ws_price_service.is_connected()
+        'ws_connected': ws_status
     })
+
+@app.route('/force-ws-start', methods=['POST'])
+def force_ws_start():
+    """Manual trigger to start WebSocket"""
+    if ws_price_service.running:
+        return jsonify({'status': 'Already Running'})
+    
+    threading.Thread(target=ws_price_service.start, daemon=True).start()
+    return jsonify({'status': 'Triggered'})
 
 @app.route('/signal-status', methods=['GET'])
 def get_signal_status():

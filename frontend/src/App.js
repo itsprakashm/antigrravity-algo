@@ -18,25 +18,30 @@ function App() {
     const [userProfile, setUserProfile] = useState(null);
     const [socket, setSocket] = useState(null);
     const [isDownloading, setIsDownloading] = useState(false);
+    const [socketError, setSocketError] = useState(null);
     const [signalStatus, setSignalStatus] = useState(null);
 
     useEffect(() => {
         // Initialize Socket.IO connection inside component
         console.log('🔌 Initializing WebSocket connection...');
+
+        // Direct connection to Backend (CORS allowed in app.py)
         const newSocket = io(API_URL, {
-            transports: ['websocket', 'polling'], // Prioritize websocket for immediate updates
-            upgrade: true,
+            transports: ['websocket'], // Force websocket to avoid polling issues
+            upgrade: false,
             reconnection: true,
-            reconnectionDelay: 500, // Faster reconnection
+            reconnectionDelay: 500,
             reconnectionAttempts: 10
         });
 
+        setSocketError(null);
         setSocket(newSocket);
 
         // WebSocket Listeners - Set up immediately after creation
         newSocket.on('connect', () => {
             console.log('✅ WS Connected - Socket ID:', newSocket.id);
             setStatus('CONNECTED');
+            setSocketError(null);
         });
 
         newSocket.on('disconnect', (reason) => {
@@ -46,10 +51,12 @@ function App() {
 
         newSocket.on('connect_error', (error) => {
             console.error('❌ WS Connection Error:', error);
+            setSocketError(error.message);
             setStatus('DISCONNECTED');
         });
 
         newSocket.on('price_update', (data) => {
+            // ... existing price update logic ... (implicit in replacement if I could range larger, but I'll stick to targeted)
             console.log('📊 [WS] Price Update Received:', data);
             if (data && data.symbol && typeof data.price === 'number') {
                 console.log(`✅ [WS] Updating ${data.symbol}: ${data.price}`);
@@ -64,23 +71,16 @@ function App() {
                     };
                     return updated;
                 });
-            } else {
-                console.warn('⚠️ [WS] Invalid price data:', data);
             }
         });
 
-        // Cleanup function
+        // Cleanup
         return () => {
-            console.log('🔌 Cleaning up WebSocket connection...');
-            if (newSocket) {
-                newSocket.off('connect');
-                newSocket.off('disconnect');
-                newSocket.off('connect_error');
-                newSocket.off('price_update');
-                newSocket.close();
-            }
+            if (newSocket) newSocket.close();
         };
     }, []);
+
+
 
     // Effect for Health Check (Polling) - Paused when downloading
     useEffect(() => {
@@ -288,7 +288,11 @@ function App() {
 
             {/* Debug Footer */}
             <div className="fixed bottom-0 w-full bg-black/80 text-green-500 text-[10px] items-center px-2 py-1 flex justify-between font-mono z-50">
-                <span>STATUS: {status} | SOCKET: {socket?.connected ? `✓ ${socket.id}` : '✗ DISCONNECTED'}</span>
+                <span>
+                    STATUS: {status}
+                    {socketError && <span className="text-red-400 font-bold ml-2">ERR: {socketError}</span>}
+                    | SOCKET: {socket?.connected ? `✓ ${socket.id}` : '✗ DISCONNECTED'}
+                </span>
                 <span>NIFTY: {JSON.stringify(prices.NIFTY)} | BANKNIFTY: {JSON.stringify(prices.BANKNIFTY)}</span>
             </div>
         </Router>

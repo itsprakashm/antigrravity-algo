@@ -301,57 +301,85 @@ class StrategyEngine:
 
     def check_exit_condition(self, position, current_price, current_time, time_exit_str="15:15"):
         """
-        Centralized Exit Logic for Live and Backtest.
-        PRIORITY ORDER:
-        1. Trailing SL (most restrictive)
-        2. Hard SL
-        3. Target
-        4. Time Exit
+        UNIFIED PREMIUM-BASED EXIT LOGIC FOR OPTIONS BUYING STRATEGY
         
-        position: dict with 'side', 'entry', 'sl', 'target', 'trailing_sl'
-        """
-        # Validate current_price
-        if current_price is None or current_price <= 0:
-            return False, None, None
+        CRITICAL DESIGN PRINCIPLE:
+        - We ALWAYS BUY options (never sell/write)
+        - Both CE (Call) and PE (Put) are LONG PREMIUM positions
+        - Exit logic is IDENTICAL for both: profit when premium rises, loss when premium falls
+        
+        STRICT PRIORITY ORDER (NON-NEGOTIABLE):
+        1. Trailing Stop Loss (most restrictive)
+        2. Hard Stop Loss
+        3. Target
+        4. Time-Based Exit (>= 15:15 IST)
+        
+        UNIFIED EXIT CONDITIONS (Same for CE and PE):
+        - Exit if current_price <= Trailing SL (premium dropped, lock losses)
+        - Exit if current_price <= Hard SL (premium dropped below threshold)
+        - Exit if current_price >= Target (premium rose to profit target)
+        - Exit if time >= 15:15 (force close at market)
+        
+        Args:
+            position: dict with 'side', 'entry', 'sl', 'target', 'trailing_sl'
+                     Note: 'side' is strategy direction (BUY/SELL) but exit logic is unified
+            current_price: float, current option premium (LTP)
+            current_time: datetime object
+            time_exit_str: str, time-based exit threshold (HH:MM format)
             
-        side = position['side']
+        Returns:
+            (should_exit: bool, exit_price: float, reason: str)
+            exit_price is the ACTUAL fill price (current_price for market exits, defined level for SL/Target)
+        """
+        # === INSTRUMENT GUARD (MANDATORY) ===
+        # This exit logic is ONLY valid for options buying
+        # Futures require different logic (directional)
+        instrument_type = position.get('instrument_type', 'OPTION')
+        if instrument_type != 'OPTION':
+            logger.error(f"CRITICAL: Exit logic called for non-option: {instrument_type}")
+            raise ValueError(f"This exit engine is OPTIONS ONLY. Got: {instrument_type}")
+        
+        # === INPUT VALIDATION ===
+        if current_price is None or current_price <= 0:
+            logger.warning(f"Invalid current_price: {current_price}")
+            return False, None, None, None
+            
+        # === EXTRACT EXIT LEVELS ===
         sl = float(position.get('sl', 0) or 0)
         target = float(position.get('target', 0) or 0) if position.get('target') else None
         trailing_sl = float(position.get('trailing_sl', 0) or 0) if position.get('trailing_sl') else None
         
-        # 1️⃣ TRAILING STOP LOSS (HIGHEST PRIORITY)
+        # === PRIORITY 1: TRAILING STOP LOSS ===
+        # Premium fell to/below TSL → Exit
+        # Applies identically to CE and PE (both long premium)
         if trailing_sl and trailing_sl > 0:
-            if side == 'BUY':
-                if current_price <= trailing_sl:
-                    return True, trailing_sl, 'TRAILING_STOPLOSS'
-            elif side == 'SELL':
-                if current_price >= trailing_sl:
-                    return True, trailing_sl, 'TRAILING_STOPLOSS'
+            if current_price <= trailing_sl:
+                return True, trailing_sl, current_price, 'TRAILING_STOPLOSS'
         
-        # 2️⃣ HARD STOP LOSS
+        # === PRIORITY 2: HARD STOP LOSS ===
+        # Premium fell to/below SL → Exit
         if sl and sl > 0:
-            if side == 'BUY':
-                if current_price <= sl:
-                    return True, sl, 'STOPLOSS'
-            elif side == 'SELL':
-                if current_price >= sl:
-                    return True, sl, 'STOPLOSS'
+            if current_price <= sl:
+                return True, sl, current_price, 'STOPLOSS'
         
-        # 3️⃣ TARGET
+        # === PRIORITY 3: TARGET ===
+        # Premium rose to/above target → Exit (profit)
         if target and target > 0:
-            if side == 'BUY':
-                if current_price >= target:
-                    return True, current_price, 'TARGET'
-            elif side == 'SELL':
-                if current_price <= target:
-                    return True, current_price, 'TARGET'
+            if current_price >= target:
+                return True, target, current_price, 'TARGET'
         
-        # 4️⃣ TIME EXIT (LAST)
-        exit_time = datetime.strptime(time_exit_str, "%H:%M").time()
-        if current_time.time() >= exit_time:
-            return True, current_price, 'TIME_EXIT'
-                
-        return False, None, None
+        # === PRIORITY 4: TIME-BASED EXIT ===
+        # Force close at market close
+        # Returns None for exit_level (broker determines fill)
+        try:
+            exit_time = datetime.strptime(time_exit_str, "%H:%M").time()
+            if current_time.time() >= exit_time:
+                return True, None, current_price, 'TIME_EXIT'
+        except Exception as e:
+            logger.error(f"Time exit parsing error: {e}")
+        
+        # === NO EXIT CONDITION MET ===
+        return False, None, None, None
 
     def check_reversal_exit(self, df_5m, df_15m, trade_side):
         """
@@ -416,62 +444,115 @@ class StrategyEngine:
 
     def update_trailing_sl(self, position, current_price, trend_strength='WEAK'):
         """
-        Updates trailing SL based on price movement and Market State.
-        Rules:
-        - 1R Profit -> SL min at Breakeven
-        - Strong Trend -> Trail Slower (Wider gap)
-        - Weak Trend -> Trail Aggressively (Tight gap)
-        """
-        side = position['side']
-        entry = position['entry']
-        sl = position['sl']
-        current_sl = position.get('trailing_sl')
-        if current_sl is None:
-            current_sl = sl
+        UNIFIED PREMIUM-BASED TRAILING STOP LOSS FOR OPTIONS BUYING STRATEGY
         
-        # 1. Calculate Risk (1R)
-        risk = abs(entry - sl)
-        if risk == 0: risk = entry * 0.05 # Fallback 5%
+        CRITICAL DESIGN PRINCIPLE:
+        - We ALWAYS BUY options (never sell/write)
+        - Both CE (Call) and PE (Put) are LONG PREMIUM positions
+        - Trailing SL moves UP ONLY as premium increases (one-way movement)
         
-        # 2. Check 1R Breakeven Rule
-        profit = (current_price - entry) if side == 'BUY' else (entry - current_price)
+        STRICT RULES:
+        1. 1R Breakeven Rule: Once profit >= initial risk, SL moves to entry (risk-free)
+        2. Trend-Adaptive Gaps:
+           - STRONG trend: 1.5% gap (wider, let it breathe)
+           - WEAK trend: 0.5% gap (tighter, lock profits)
+        3. IMMUTABILITY: Trailing SL NEVER moves DOWN (backward movement forbidden)
         
-        if profit >= risk:
-            # Trade is >= 1R in profit. 
-            # ABSOLUTE RULE: SL must never be below Breakeven (Entry)
-            if side == 'BUY':
-                current_sl = max(current_sl, entry)
-            else:
-                current_sl = min(current_sl, entry)
-                
-        # 3. Dynamic Trailing Gap
-        # Strong Trend (ADX Rising) -> Trail Slower (Let it breathe)
-        # Weak/Choppy -> Trail Aggressively (Lock profits)
+        UNIFIED TRAILING LOGIC (Same for CE and PE):
+        - As premium rises, SL trails below by gap_pct
+        - SL can ONLY move UP (tightens)
+        - SL NEVER moves DOWN (even if premium drops)
         
-        if trend_strength == 'STRONG':
-            # Wide Trailing: 1.5% distance or similar (Trail 0.5% for 1% move approx strategy)
-            # Implemented as Fixed Distance of 1.5R or Percentage
-            # User req: "0.5% trail for 1% move" -> This implies proportional trailing which is complex in tick logic
-            # Simplified: Use a Wider Gap. 
-            gap_pct = 0.015 # 1.5% Gap
-        else:
-            # Aggressive: Tight Gap
-            gap_pct = 0.005 # 0.5% Gap
+        Args:
+            position: dict with 'side', 'entry', 'sl', 'trailing_sl'
+                     Note: 'side' is strategy direction (BUY/SELL) but trailing logic is unified
+            current_price: float, current option premium (LTP)
+            trend_strength: str, 'STRONG' or 'WEAK'
             
-        trail_gap = entry * gap_pct
+        Returns:
+            float: Updated trailing SL (or current SL if no update)
+        """
+        # === INSTRUMENT GUARD (MANDATORY) ===
+        # This trailing logic is ONLY valid for options buying
+        instrument_type = position.get('instrument_type', 'OPTION')
+        if instrument_type != 'OPTION':
+            logger.error(f"CRITICAL: Trailing SL called for non-option: {instrument_type}")
+            raise ValueError(f"This trailing engine is OPTIONS ONLY. Got: {instrument_type}")
         
-        if side == 'BUY':
-            potential_new_sl = current_price - trail_gap
-            # Only move SL UP
-            if potential_new_sl > current_sl:
-                return potential_new_sl
-                
-        elif side == 'SELL':
-            potential_new_sl = current_price + trail_gap
-            # Only move SL DOWN
-            if potential_new_sl < current_sl:
-                return potential_new_sl
-                
+        # === INPUT VALIDATION ===
+            
+        entry = float(position.get('entry', 0))
+        sl = float(position.get('sl', 0))
+        current_sl = position.get('trailing_sl')
+        
+        # Initialize trailing SL to hard SL if not set
+        if current_sl is None or current_sl == 0:
+            current_sl = sl
+        else:
+            current_sl = float(current_sl)
+        
+        # Validate inputs
+        if entry <= 0 or sl <= 0 or current_price <= 0:
+            logger.warning(f"Invalid price data: entry={entry}, sl={sl}, current={current_price}")
+            return current_sl
+        
+        # === 1. CALCULATE RISK (1R) ===
+        risk = abs(entry - sl)
+        if risk == 0:
+            risk = entry * 0.05  # Fallback: 5% of entry
+        
+        # === 2. CALCULATE UNREALIZED PROFIT ===
+        # UNIFIED LOGIC: For all option buyers, profit = premium increase
+        profit = current_price - entry
+        
+        # === 3. ENFORCE 1R BREAKEVEN RULE ===
+        # Once profit >= 1R, move SL to entry (risk-free trade)
+        # This triggers ONCE per trade and is logged
+        breakeven_triggered = position.get('breakeven_triggered', False)
+        
+        if profit >= risk and not breakeven_triggered:
+            # UNIFIED: SL cannot be below entry for any option buyer
+            if current_sl < entry:
+                logger.info(f"🎯 BREAKEVEN TRIGGERED: SL moved to entry ₹{entry:.2f} (profit={profit:.2f}, risk={risk:.2f})")
+                current_sl = entry
+                # Mark breakeven as triggered (caller should persist this)
+                position['breakeven_triggered'] = True
+            else:
+                current_sl = max(current_sl, entry)
+        
+        # === 4. CALCULATE DYNAMIC TRAILING GAP ===
+        # Trend-adaptive: Strong trend = wider gap, Weak trend = tighter gap
+        if trend_strength == 'STRONG':
+            gap_pct = 0.015  # 1.5% gap (let winners run)
+        else:
+            gap_pct = 0.005  # 0.5% gap (lock profits quickly)
+        
+        trail_gap = current_price * gap_pct  # Gap based on current premium
+        
+        # === 5. UPDATE TRAILING SL (UNIFIED ONE-WAY MOVEMENT) ===
+        # CRITICAL: For ALL options (CE and PE), SL trails BELOW premium
+        # As premium rises, SL moves UP (tightens)
+        # SL NEVER moves DOWN (backward movement forbidden)
+        
+        potential_new_sl = current_price - trail_gap
+        
+        # === ENFORCE INVARIANTS (MANDATORY) ===
+        # 1. new_trailing_sl >= old_trailing_sl (upward only)
+        # 2. new_trailing_sl >= stop_loss (never below hard SL)
+        
+        if potential_new_sl > current_sl:
+            # Invariant check: Ensure new SL >= hard SL
+            if potential_new_sl < sl:
+                logger.warning(f"Invariant violation: potential_sl={potential_new_sl:.2f} < hard_sl={sl:.2f}. Clamping.")
+                potential_new_sl = sl
+            
+            return potential_new_sl
+        
+        # === NO UPDATE: RETURN CURRENT SL ===
+        # SL remains unchanged if:
+        # - Premium hasn't risen enough
+        # - New SL would move backward (forbidden)
+        # - Invariants would be violated
         return current_sl
 
     def get_atm_strike(self, spot_price, step=50):

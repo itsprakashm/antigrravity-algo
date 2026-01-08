@@ -30,6 +30,7 @@ class TradeInfo(db.Model):
     stop_loss = db.Column(db.Float)
     target = db.Column(db.Float)
     trailing_sl = db.Column(db.Float)
+    breakeven_triggered = db.Column(db.Boolean, default=False)  # 1R breakeven flag
     
     pnl = db.Column(db.Float)
     status = db.Column(db.String(20)) # OPEN, CLOSED, REJECTED

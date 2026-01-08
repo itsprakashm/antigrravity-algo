@@ -109,14 +109,27 @@ class ExecutionManager:
     def close_position(self, trade_id, exit_price, reason):
         """
         Closes an existing trade, executes exit order, and updates record.
+        
+        CRITICAL: For OPTIONS BUYING strategy:
+        - Entry: Always BUY the option (CE or PE)
+        - Exit: Always SELL the option
+        - P&L: Always (exit_price - entry_price) * quantity
+        
+        The trade.side field stores STRATEGY direction (BUY/SELL) for exit logic,
+        but actual order execution is:
+        - Entry: BUY (acquiring the option)
+        - Exit: SELL (closing the option position)
         """
         trade = TradeInfo.query.get(trade_id)
         if not trade or trade.status != 'OPEN':
             logger.warning(f"Trade {trade_id} not found or already closed")
             return False
             
-        # Execute Exit Order
-        exit_side = 'SELL' if trade.side == 'BUY' else 'BUY'
+        # === OPTIONS TRADING: ALWAYS SELL TO EXIT ===
+        # When we BUY an option (CE or PE), we SELL it to close the position
+        # This is different from futures where BUY closes SELL and vice versa
+        exit_side = 'SELL'  # Always SELL options to exit (we bought them on entry)
+        
         # For live, we use MARKET exit (price=0). For paper, we use the passed exit_price.
         order_price = 0 if not self.is_paper else exit_price
         
@@ -129,11 +142,17 @@ class ExecutionManager:
             trade.exit_reason = reason
             trade.status = 'CLOSED'
             
-            # Calculate PnL
-            if trade.side == 'BUY':
-                trade.pnl = (trade.exit_price - trade.entry_price) * trade.quantity
-            else:
-                trade.pnl = (trade.entry_price - trade.exit_price) * trade.quantity
+            # === P&L CALCULATION FOR OPTION BUYERS ===
+            # When buying options (CE or PE), P&L is always:
+            # Profit = (Exit Premium - Entry Premium) * Quantity
+            # 
+            # This is TRUE for both:
+            # - BUY signal (CE): Premium rises = profit
+            # - SELL signal (PE): Premium rises = profit
+            # 
+            # The trade.side field is used for exit LOGIC (SL/Target direction),
+            # but P&L calculation is the same for all option buyers
+            trade.pnl = (trade.exit_price - trade.entry_price) * trade.quantity
                 
             db.session.commit()
             notify_order_filled(trade.trading_symbol, exit_side, trade.quantity, trade.exit_price, "CLOSED")
