@@ -12,14 +12,15 @@ class TradeInfo(db.Model):
     __tablename__ = 'trades'
     
     id = db.Column(db.Integer, primary_key=True)
-    date = db.Column(db.Date, nullable=False, default=datetime.utcnow().date)
-    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+    date = db.Column(db.Date, nullable=False, default=lambda: datetime.now().date())
+    timestamp = db.Column(db.DateTime, default=datetime.now)
     
     symbol = db.Column(db.String(20), nullable=False) # NIFTY, BANKNIFTY
     instrument_token = db.Column(db.String(20)) # Option token
     trading_symbol = db.Column(db.String(50)) # NIFTY02JAN25000CE
     
-    side = db.Column(db.String(4), nullable=False) # BUY / SELL
+    side = db.Column(db.String(4), nullable=False) # BUY / SELL (actual order action - always BUY for options)
+    strategy_direction = db.Column(db.String(4))  # BUY (bullish/CE) or SELL (bearish/PE) - market direction signal
     order_type = db.Column(db.String(10), default='MARKET')
     product_type = db.Column(db.String(10), default='INTRADAY')
     

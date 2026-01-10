@@ -8,6 +8,8 @@ from config import Config
 from notifications import send_telegram_message
 from emergency_stop import kill_switch
 from risk_manager import RiskManager
+from correlation_analyzer import CorrelationAnalyzer
+from performance_tracker import PerformanceTracker
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,8 @@ class LiveTradingEngine:
         # Initialize Risk Modules
         self.risk_manager = RiskManager()
         self.kill_switch = kill_switch
+        self.correlation_analyzer = CorrelationAnalyzer()
+        self.performance_tracker = PerformanceTracker()
         
         # Initialize default state for both instruments
         self.signals = {}
@@ -295,7 +299,7 @@ class LiveTradingEngine:
         # 1. Update Trailing SL
         position = {
             'instrument_type': 'OPTION',  # CRITICAL: Mark as options trade
-            'side': trade.side,
+            'side': getattr(trade, 'strategy_direction', trade.side),  # Use strategy_direction for exit logic
             'entry': trade.entry_price,
             'sl': trade.stop_loss if trade.stop_loss else 0,
             'target': trade.target if trade.target else 0,
@@ -594,6 +598,18 @@ class LiveTradingEngine:
         if signal:
             logger.info(f"✅ SIGNAL FOUND: {signal} for {symbol} at {current_futures_price}")
             
+            # === CRITICAL: DOUBLE-CHECK NO OPEN TRADE EXISTS ===
+            # This prevents race conditions where multiple orders could be placed
+            existing_open_trade = TradeInfo.query.filter(
+                TradeInfo.symbol == symbol,
+                TradeInfo.date == now.date(),
+                TradeInfo.status == 'OPEN'
+            ).first()
+            
+            if existing_open_trade:
+                logger.warning(f"⚠️ DUPLICATE ORDER PREVENTED: Open trade already exists for {symbol} (ID: {existing_open_trade.id})")
+                return
+            
             # Use pre-calculated values if available
             strike = recommendation['strike'] if recommendation else self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
             opt_type = 'CE' if signal == 'BUY' else 'PE'
@@ -679,9 +695,12 @@ class LiveTradingEngine:
                 )
                 
                 if trade:
-                    # === DIRECTION-AWARE SL/TARGET CALCULATION ===
-                    # Store the STRATEGY side (BUY/SELL) for exit logic
-                    trade.side = signal  # 'BUY' or 'SELL' (strategy direction)
+                    # === CRITICAL FIX: SEPARATE SIGNAL FROM ORDER SIDE ===
+                    # trade.side = 'BUY' (already set by execution.place_order)
+                    # This is the ACTUAL order action - we always BUY options
+                    
+                    # Store the STRATEGY signal separately for exit logic
+                    trade.strategy_direction = signal  # 'BUY' (bullish/CE) or 'SELL' (bearish/PE)
                     
                     # For option buying, SL/Target are always based on premium movement
                     # BUY signal (CE): Premium increases = profit
