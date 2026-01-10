@@ -395,6 +395,14 @@ class WebSocketPriceService:
         except Exception as e:
             logger.error(f"❌ Initial subscription failed: {e}")
 
+        # 3. Subscribe to India VIX (NSE CM - ExchangeType 1)
+        try:
+            india_vix_token = "26017"  # India VIX token
+            self._subscribe_tokens([india_vix_token], exchange_type=1)
+            logger.info(f"📊 Subscribed to India VIX (Token: {india_vix_token})")
+        except Exception as e:
+            logger.error(f"❌ India VIX subscription failed: {e}")
+
         # 3. Resubscribe Pending / Active Tokens
         # Logic: If we have tokens in self.subscribed_tokens that are NOT yet sent (e.g. from active trades)
         # The above calls to _subscribe_tokens handled Futures and Spots.

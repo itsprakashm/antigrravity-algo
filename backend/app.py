@@ -95,7 +95,8 @@ live_engine = LiveTradingEngine(
     execution_manager, 
     data_loader,
     ws_price_service,
-    historical_service
+    historical_service,
+    None  # vix_service - will be set after initialization
 )
 
 # Initialize Option Greeks Service (PHASE 1 & 2)
@@ -103,6 +104,21 @@ greeks_service = OptionGreeksService(angel_auth)
 
 # Initialize PCR Service (PHASE 2 & 4)
 pcr_service = PCRService(angel_auth, greeks_service)
+
+# Initialize VIX Service (Volatility Management)
+from vix_service import VIXService
+vix_service = VIXService(ws_price_service, angel_auth)
+
+# Initialize Market Analysis Service (Support/Resistance, Targets)
+from market_analysis_service import MarketAnalysisService
+market_analysis_service = MarketAnalysisService(historical_service, ws_price_service, greeks_service)
+
+# Initialize Signal Analysis Service (Trading Logic Transparency)
+from signal_analysis_service import SignalAnalysisService
+signal_analysis_service = SignalAnalysisService(historical_service, strategy_engine, ws_price_service, pcr_service, vix_service)
+
+# Inject VIX service into LiveEngine
+live_engine.vix_service = vix_service
 
 # -------------------------------------------------------------------
 # ROUTES
@@ -132,10 +148,29 @@ def force_ws_start():
     threading.Thread(target=ws_price_service.start, daemon=True).start()
     return jsonify({'status': 'Triggered'})
 
-@app.route('/signal-status', methods=['GET'])
-def get_signal_status():
-    """Get the latest signal check result for dashboard"""
-    return jsonify(live_engine.get_signal_state())
+@app.route('/set-mode', methods=['POST'])
+def set_trading_mode():
+    """
+    Switch between PAPER and LIVE trading modes
+    
+    Body: {"mode": "PAPER" | "LIVE"}
+    """
+    try:
+        data = request.get_json()
+        mode = data.get('mode', 'PAPER').upper()
+        
+        if mode not in ['PAPER', 'LIVE']:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid mode. Use PAPER or LIVE'}), 400
+        
+        execution_manager.is_paper = (mode == 'PAPER')
+        logger.info(f"🔄 Trading mode switched to: {mode}")
+        
+        return jsonify({'status': 'OK', 'mode': mode}), 200
+    except Exception as e:
+        logger.error(f"Mode switch error: {e}")
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+
 
 @app.route('/positions', methods=['GET'])
 def get_current_positions():
@@ -179,17 +214,7 @@ def get_current_positions():
         logger.error(f"Positions Fetch Error: {e}")
         return jsonify({'positions': [], 'today_pnl': 0, 'error': str(e)})
 
-@app.route('/signal-explanation', methods=['GET'])
-def get_signal_explanation():
-    """
-    Get detailed decision snapshot for Signal Explanation Page.
-    Query: ?instrument=NIFTY|BANKNIFTY
-    """
-    instrument = request.args.get('instrument', 'NIFTY').upper()
-    if instrument not in ['NIFTY', 'BANKNIFTY']:
-        return jsonify({'error': 'Invalid instrument. Must be NIFTY or BANKNIFTY'}), 400
-        
-    return jsonify(live_engine.get_latest_snapshot(instrument))
+
 
 # -------------------------------------------------------------------
 # PHASE 1: OPTION GREEKS HEALTH CHECK API
@@ -290,6 +315,208 @@ def pcr_health():
             
     except Exception as e:
         logger.error(f"PCR Health Exception: {e}")
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+# -------------------------------------------------------------------
+# VIX HEALTH CHECK API
+# -------------------------------------------------------------------
+
+@app.route('/health/vix', methods=['GET'])
+def vix_health():
+    """
+    Get India VIX status and risk management recommendations
+    
+    Returns:
+        {
+            "status": "OK" | "ERROR",
+            "vix": float,
+            "regime": "VERY_LOW" | "LOW" | "NORMAL" | "ELEVATED" | "HIGH",
+            "position_size_multiplier": float,
+            "trade_allowed": bool,
+            "recommendation": str
+        }
+    """
+    try:
+        result = vix_service.get_vix_summary()
+        
+        if result['status'] == 'OK':
+            return jsonify(result), 200
+        else:
+            return jsonify(result), 503
+            
+    except Exception as e:
+        logger.error(f"VIX Health Exception: {e}")
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+# -------------------------------------------------------------------
+# MARKET ANALYSIS API (REAL DATA)
+# -------------------------------------------------------------------
+
+@app.route('/market-analysis/<symbol>', methods=['GET'])
+def get_market_analysis(symbol):
+    """
+    Get real-time market analysis for NIFTY or BANKNIFTY
+    
+    Provides:
+    - Support & Resistance (from yesterday's H/L/C)
+    - Market Trend (from Supertrend 15m)
+    - ATM Strike
+    - Current prices
+    
+    Returns:
+        {
+            'symbol': str,
+            'fut_price': float,
+            'spot_price': float,
+            'trend': 'BULLISH' | 'BEARISH' | 'NEUTRAL',
+            'support_resistance': {
+                'r2': float,
+                'r1': float,
+                'pp': float,
+                's1': float,
+                's2': float
+            },
+            'atm_strike': int
+        }
+    """
+    try:
+        symbol = symbol.upper()
+        
+        if symbol not in ['NIFTY', 'BANKNIFTY']:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid symbol'}), 400
+        
+        # Get futures token
+        fut_token = instrument_resolver.get_futures_token(symbol)
+        if not fut_token:
+            logger.error(f"❌ Futures token not found for {symbol}")
+            return jsonify({'status': 'ERROR', 'error': 'Futures token not found'}), 404
+        
+        logger.info(f"📊 Market analysis request for {symbol} (token: {fut_token})")
+        
+        # Get analysis
+        result = market_analysis_service.get_market_analysis(symbol, fut_token)
+        
+        logger.info(f"Market analysis result: {result.get('status')}")
+        
+        if result['status'] == 'OK':
+            return jsonify(result), 200
+        else:
+            logger.error(f"❌ Market analysis service returned ERROR for {symbol}: {result.get('error', 'Unknown error')}")
+            return jsonify(result), 503
+            
+    except Exception as e:
+        logger.error(f"❌ Market analysis endpoint exception for {symbol}: {e}", exc_info=True)
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+@app.route('/option-target/<symbol>/<int:strike>/<option_type>', methods=['GET'])
+def get_option_target(symbol, strike, option_type):
+    """
+    Get real option target based on Greeks and current premium
+    
+    Args:
+        symbol: NIFTY or BANKNIFTY
+        strike: Strike price
+        option_type: CE or PE
+        
+    Query Params:
+        expiry: Optional expiry date (format: DDMMMYYYY). If not provided, uses current week expiry.
+    
+    Returns:
+        {
+            'status': 'OK',
+            'premium': float,  # Current LTP from WebSocket
+            'target': float,   # Calculated 2R target
+            'stop_loss': float,  # 50% SL
+            'risk_reward': float,  # 2.0
+            'probability': float  # Win % from delta
+        }
+    """
+    try:
+        symbol = symbol.upper()
+        option_type = option_type.upper()
+        
+        if symbol not in ['NIFTY', 'BANKNIFTY']:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid symbol'}), 400
+            
+        if option_type not in ['CE', 'PE']:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid option type'}), 400
+        
+        # Get expiry
+        expiry_str = request.args.get('expiry')
+        if expiry_str:
+            from datetime import datetime
+            expiry_date = datetime.strptime(expiry_str, "%d%b%Y")
+        else:
+            expiry_date = instrument_resolver.get_current_expiry(symbol)
+        
+        if not expiry_date:
+            return jsonify({'status': 'ERROR', 'error': 'Expiry not found'}), 404
+        
+        # Get target calculation
+        result = market_analysis_service.get_option_target(symbol, strike, option_type, expiry_date)
+        
+        if result['status'] == 'OK':
+            return jsonify(result), 200
+        else:
+            return jsonify(result), 503
+            
+    except Exception as e:
+        logger.error(f"Option target error: {e}")
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+@app.route('/signal-analysis/<symbol>', methods=['GET'])
+def get_signal_analysis(symbol):
+    """
+    Get detailed signal analysis showing all trading conditions
+    
+    Returns:
+        {
+            'status': 'OK',
+            'symbol': 'NIFTY',
+            'current_price': float,
+            'conditions': {
+                'supertrend_5m': {'current': 'BULLISH', 'required': str, 'status': 'PASS/FAIL'},
+                'rsi': {'current': 45, 'required': str, 'status': 'PASS/FAIL'},
+                'volume': {'current': int, 'required': str, 'status': 'PASS/FAIL'},
+                'pcr': {'current': float, 'required': str, 'status': 'PASS/FAIL'},
+                'vix': {'current': float, 'required': str, 'status': 'PASS/FAIL'},
+                'entry_score': {'current': int, 'required': str, 'status': 'PASS/FAIL'}
+            },
+            'verdict': {
+                'action': 'BUY' | 'SELL' | 'WAIT',
+                'confidence': 'HIGH' | 'MEDIUM' | 'LOW',
+                'reason': str,
+                'blocking_conditions': [str]
+            }
+        }
+    """
+    try:
+        symbol = symbol.upper()
+        
+        if symbol not in ['NIFTY', 'BANKNIFTY']:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid symbol'}), 400
+        
+        # Get futures token
+        fut_token = instrument_resolver.get_futures_token(symbol)
+        if not fut_token:
+            logger.error(f"❌ Futures token not found for {symbol}")
+            return jsonify({'status': 'ERROR', 'error': 'Futures token not found'}), 404
+        
+        logger.info(f"🔍 Signal analysis request for {symbol} (token: {fut_token})")
+        
+        # Get analysis
+        result = signal_analysis_service.get_signal_analysis(symbol, fut_token)
+        
+        logger.info(f"Signal analysis result: {result.get('status')}")
+        
+        if result['status'] == 'OK':
+            return jsonify(result), 200
+        else:
+            logger.error(f"❌ Signal analysis service returned ERROR for {symbol}: {result.get('error', 'Unknown error')}")
+            return jsonify(result), 503
+            
+    except Exception as e:
+        logger.error(f"❌ Signal analysis endpoint exception for {symbol}: {e}", exc_info=True)
         return jsonify({'status': 'ERROR', 'error': str(e)}), 500
 
 @app.route('/user-profile', methods=['GET'])
