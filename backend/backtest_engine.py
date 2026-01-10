@@ -4,6 +4,7 @@ from datetime import datetime
 from strategy_engine import StrategyEngine
 from data_loader import DataLoader
 import logging
+from risk_manager import RiskManager
 
 logger = logging.getLogger(__name__)
 
@@ -11,6 +12,7 @@ class BacktestEngine:
     def __init__(self, angel_auth):
         self.loader = DataLoader(angel_auth)
         self.strategy = StrategyEngine()
+        self.risk_manager = RiskManager()
         self.results = []
         self.detailed_log = []  # Store detailed execution logs
         
@@ -212,7 +214,25 @@ class BacktestEngine:
                     if should_exit:
                          # Use exit_level if available, else last_price
                          fill_price = exit_level if exit_level is not None else last_price
-                         pnl = (fill_price - position['entry']) * position['quantity']
+                         
+                         # === APPLY SLIPPAGE ===
+                         # Buy at Ask (+0.2%), Sell at Bid (-0.2%)
+                         # Strategy is Options Buying
+                         entry_price_slipped = position['entry'] * 1.0020
+                         exit_price_slipped = fill_price * 0.9980
+                         qty = position['quantity']
+                         
+                         gross_pnl = (exit_price_slipped - entry_price_slipped) * qty
+                         
+                         # === DEDUCT TRANSACTION COSTS ===
+                         costs = self.risk_manager.calculate_transaction_costs(
+                             entry_price_slipped, exit_price_slipped, qty
+                         )
+                         
+                         pnl = gross_pnl - costs
+                         
+                         logger.info(f"Backtest Trade: Gross=₹{gross_pnl:.2f}, Costs=₹{costs:.2f}, Net=₹{pnl:.2f}")
+
                          
                          day_log['events'].append({
                              'time': str(future_time),
@@ -220,8 +240,8 @@ class BacktestEngine:
                              'trading_symbol': position.get('trading_symbol', 'N/A'),
                              'strike': position.get('strike', 0),
                              'option_type': position.get('option_type', 'N/A'),
-                             'entry_price': position['entry'],
-                             'exit_price': exit_price,
+                             'entry_price': entry_price_slipped,
+                             'exit_price': exit_price_slipped,
                              'exit_reason': reason,
                              'pnl': pnl,
                              'candle_data': {

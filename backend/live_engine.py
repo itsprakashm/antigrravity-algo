@@ -6,6 +6,8 @@ import pandas as pd
 from models import db, InstrumentMaster, TradeInfo
 from config import Config
 from notifications import send_telegram_message
+from emergency_stop import kill_switch
+from risk_manager import RiskManager
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +20,10 @@ class LiveTradingEngine:
         self.loader = data_loader
         self.running = False
         self.last_signal_check = {} # { 'NIFTY': datetime }
+        
+        # Initialize Risk Modules
+        self.risk_manager = RiskManager()
+        self.kill_switch = kill_switch
         
         # Initialize default state for both instruments
         self.signals = {}
@@ -175,8 +181,17 @@ class LiveTradingEngine:
         self.running = False
         
     def run_cycle(self):
+        # 0. CHECK EMERGENCY KILL SWITCH
+        can_run, reason = self.kill_switch.check()
+        if not can_run:
+            if self.running: # Log once
+                logger.critical(f"🛑 ENGINE PAUSED: {reason}")
+                time.sleep(5) # Slow down loop
+            return
+
         now = datetime.now()
         current_time = now.time()
+
         
         # 1. TIME CHECK (9:15 - 15:30)
         start_time = datetime.strptime("09:15", "%H:%M").time()
@@ -538,6 +553,42 @@ class LiveTradingEngine:
              return
 
         if daily_trades >= Config.MAX_TRADES_PER_DAY:
+            logger.info(f"⛔ Max trades per day reached for {symbol}: {daily_trades}/{Config.MAX_TRADES_PER_DAY}")
+            return
+        
+        # === RISK CHECK 2: MAX LOSS PER DAY (CRITICAL) ===
+        today_closed_trades = TradeInfo.query.filter(
+            TradeInfo.date == now.date(),
+            TradeInfo.status == 'CLOSED'
+        ).all()
+        
+        daily_pnl = sum([t.pnl or 0 for t in today_closed_trades])
+        
+        # CRITICAL: Stop trading if daily loss limit exceeded
+        if daily_pnl <= -Config.MAX_LOSS_PER_DAY:
+            logger.critical(f"🛑 MAX DAILY LOSS LIMIT HIT: ₹{daily_pnl:.2f} / -₹{Config.MAX_LOSS_PER_DAY}")
+            
+            # Send alert
+            from notifications import send_telegram_message
+            alert_msg = (f"⚠️ *TRADING HALTED*\n"
+                        f"Daily Loss Limit Exceeded\n"
+                        f"Loss: ₹{daily_pnl:.2f}\n"
+                        f"Limit: -₹{Config.MAX_LOSS_PER_DAY}\n"
+                        f"Time: {now.strftime('%H:%M:%S')}")
+            send_telegram_message(alert_msg)
+            return
+        
+        # Log remaining risk budget
+        remaining_risk = Config.MAX_LOSS_PER_DAY + daily_pnl
+        logger.info(f"💰 Daily P&L: ₹{daily_pnl:.2f} | Remaining Risk Budget: ₹{remaining_risk:.2f}")
+        
+        # === RISK CHECK 3: DRAWDOWN LIMITS (PERCENTAGE) ===
+        # Using fixed starting balance for now (can be dynamic later)
+        STARTING_BALANCE = 100000 
+        can_trade_dd, dd_reason = self.risk_manager.check_drawdown_limits(0, STARTING_BALANCE)
+        
+        if not can_trade_dd:
+            logger.critical(f"🛑 DRAWDOWN LIMIT HIT: {dd_reason}")
             return
         
         if signal:
@@ -550,6 +601,7 @@ class LiveTradingEngine:
             
             token = self.ws_price_service.instrument_resolver.get_option_token(symbol, expiry, strike, opt_type)
             trading_symbol = self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token) if token else None
+
             
             if token and trading_symbol:
                 # --- ENTRY SCORE VALIDATION ---
@@ -594,7 +646,25 @@ class LiveTradingEngine:
                     return
                     
                 entry_price = opt_ltp
-                qty = Config.INSTRUMENTS[symbol]['lot_size']
+                
+                # === DYNAMIC POSITION SIZING ===
+                # Use margin from execution manager or fallback
+                account_balance = getattr(self.execution, 'margin_available', 100000)
+                lot_size = Config.INSTRUMENTS[symbol]['lot_size']
+                
+                # Estimate Hard SL (10% below entry) for risk calculation
+                est_sl_price = entry_price * 0.90
+                
+                qty = self.risk_manager.calculate_position_size(
+                    account_balance=account_balance,
+                    entry_price=entry_price,
+                    sl_price=est_sl_price,
+                    lot_size=lot_size,
+                    risk_pct=2.0  # 2% Risk per trade
+                )
+                
+                logger.info(f"⚖️ Position Sizing: {qty} qty ({qty//lot_size} lots) at ₹{entry_price}")
+
                 
                 # === CRITICAL: ORDER SIDE MUST MATCH SIGNAL ===
                 # BUY signal -> BUY CE option (bullish)
