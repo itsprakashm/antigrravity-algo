@@ -101,7 +101,7 @@ class WebSocketPriceService:
                 if age < max_age_seconds + 5: 
                     logger.warning(f"⚠️ Stale Price Data for {token}: {age:.1f}s old (Max {max_age_seconds}s)")
                 return None
-                
+            
             return data['price']
             
     def get_futures_price(self, symbol: str) -> Optional[float]:

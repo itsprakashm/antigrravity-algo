@@ -171,6 +171,45 @@ def set_trading_mode():
         return jsonify({'status': 'ERROR', 'error': str(e)}), 500
 
 
+@app.route('/token-diagnostic', methods=['GET'])
+def token_diagnostic():
+    """Diagnostic endpoint to check token matching"""
+    try:
+        # Get tokens from DB
+        nifty_db_token = instrument_resolver.get_futures_token('NIFTY')
+        bn_db_token = instrument_resolver.get_futures_token('BANKNIFTY')
+        
+        # Get price for NIFTY from WebSocket
+        nifty_ws_price = ws_price_service.get_price(nifty_db_token, max_age_seconds=60)
+        bn_ws_price = ws_price_service.get_price(bn_db_token, max_age_seconds=60)
+        
+        return jsonify({
+            'database_tokens': {
+                'NIFTY': nifty_db_token,
+                'BANKNIFTY': bn_db_token
+            },
+            'websocket_status': {
+                'connected': ws_price_service.is_connected(),
+                'futures_tokens': ws_price_service.futures_tokens,
+                'prices_count': len(ws_price_service.prices),
+                'subscribed_count': len(ws_price_service.subscribed_tokens)
+            },
+            'price_lookup': {
+                'NIFTY': {
+                    'token': nifty_db_token,
+                    'price': nifty_ws_price,
+                    'found': nifty_ws_price is not None
+                },
+                'BANKNIFTY': {
+                    'token': bn_db_token,
+                    'price': bn_ws_price,
+                    'found': bn_ws_price is not None
+                }
+            }
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 
 @app.route('/positions', methods=['GET'])
 def get_current_positions():

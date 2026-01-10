@@ -69,17 +69,19 @@ class MarketAnalysisService:
                 if age < self.cache_ttl:
                     return cached['data']
             
-            # Get current prices from WebSocket
-            fut_price = self.ws_price_service.get_price(fut_token)
+            # Get current prices from WebSocket (allow very old prices when market is closed)
+            # Use 1 hour max_age so we can show last known prices even after market close
+            fut_price = self.ws_price_service.get_price(fut_token, max_age_seconds=3600)
             spot_token = self._get_spot_token(symbol)
-            spot_price = self.ws_price_service.get_price(spot_token) if spot_token else fut_price
+            spot_price = self.ws_price_service.get_price(spot_token, max_age_seconds=3600) if spot_token else fut_price
             
-            # If WebSocket prices not available yet, use estimated prices
-            if not fut_price or fut_price <= 0:
-                logger.warning(f"WebSocket prices not available for {symbol}, using estimates")
-                # Use rough estimates based on symbol
-                fut_price = 23500.0 if symbol == 'NIFTY' else 49000.0
-                spot_price = fut_price - 10  # Slight discount
+            # Only use fallback if we never received any price data
+            if not fut_price:
+                logger.error(f"❌ No price data available for {symbol} futures (token: {fut_token}). WebSocket may not be receiving data.")
+                return {
+                    'status': 'ERROR',
+                    'error': f'No price data available for {symbol}. WebSocket connection may be down or not subscribed.'
+                }
             
             # Ensure spot price has fallback
             if not spot_price or spot_price <= 0:

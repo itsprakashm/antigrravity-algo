@@ -55,13 +55,18 @@ class SignalAnalysisService:
             }
         """
         try:
-            # Get current price
-            current_price = self.ws_price_service.get_price(fut_token)
+            # Get current price (allow old prices when market is closed)
+            # Use 1 hour max_age to show last known prices
+            current_price = self.ws_price_service.get_price(fut_token, max_age_seconds=3600)
             
-            # If price unavailable, use estimate
-            if not current_price or current_price <= 0:
-                logger.warning(f"WebSocket price unavailable for {symbol}, using fallback")
-                current_price = 23500.0 if symbol == 'NIFTY' else 49000.0
+            # If price unavailable, return error instead of using dummy values
+            if not current_price:
+                logger.error(f"No price data for {symbol}. Cannot perform signal analysis.")
+                return {
+                    'status': 'ERROR',
+                    'error': f'No price data available for {symbol}',
+                    'symbol': symbol
+                }
             
             # Fetch historical data
             end_date = datetime.now()
