@@ -9,7 +9,7 @@ from strategy_engine import StrategyEngine
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from api_debug_logger import api_logger
 import sys
 import os
@@ -696,7 +696,20 @@ def set_mode():
 def get_trades():
     date_filter = request.args.get('date') # YYYY-MM-DD
     
-    query = TradeInfo.query
+    # Query only required columns to avoid schema mismatch
+    query = db.session.query(
+        TradeInfo.id,
+        TradeInfo.date,
+        TradeInfo.timestamp,
+        TradeInfo.trading_symbol,
+        TradeInfo.side,
+        TradeInfo.entry_price,
+        TradeInfo.exit_price,
+        TradeInfo.pnl,
+        TradeInfo.status,
+        TradeInfo.exit_reason
+    )
+    
     if date_filter:
         try:
             target_date = datetime.strptime(date_filter, "%Y-%m-%d").date()
@@ -720,6 +733,191 @@ def get_trades():
             'reason': t.exit_reason
         })
     return jsonify({'trades': result})
+
+@app.route('/reports', methods=['GET'])
+def get_reports():
+    """
+    Get list of daily trading reports with summary statistics
+    
+    Query Params:
+        start_date: Optional start date (YYYY-MM-DD)
+        end_date: Optional end date (YYYY-MM-DD)
+    
+    Returns:
+        {
+            'reports': [
+                {
+                    'date': 'YYYY-MM-DD',
+                    'trades': int,
+                    'pnl': float,
+                    'winRate': float,
+                    'maxProfit': float,
+                    'maxLoss': float
+                }
+            ]
+        }
+    """
+    try:
+        # Get date range from query params or use defaults
+        start_date_str = request.args.get('start_date')
+        end_date_str = request.args.get('end_date')
+        
+        if end_date_str:
+            try:
+                end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+            except ValueError:
+                return jsonify({'error': 'Invalid end_date format. Use YYYY-MM-DD'}), 400
+        else:
+            end_date = datetime.now().date()
+        
+        if start_date_str:
+            try:
+                start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+            except ValueError:
+                return jsonify({'error': 'Invalid start_date format. Use YYYY-MM-DD'}), 400
+        else:
+            start_date = end_date - timedelta(days=30)
+        
+        # Query all closed trades in the period, grouped by date
+        from sqlalchemy import func, distinct
+        
+        # Get distinct dates with trades
+        dates_with_trades = db.session.query(
+            distinct(TradeInfo.date)
+        ).filter(
+            TradeInfo.date >= start_date,
+            TradeInfo.date <= end_date,
+            TradeInfo.status == 'CLOSED'
+        ).all()
+        
+        reports = []
+        
+        for date_row in dates_with_trades:
+            trade_date = date_row[0]
+            
+            # Get all closed trades for this date - only select columns we need
+            day_trades = db.session.query(
+                TradeInfo.id,
+                TradeInfo.pnl
+            ).filter(
+                TradeInfo.date == trade_date,
+                TradeInfo.status == 'CLOSED'
+            ).all()
+            
+            if not day_trades:
+                continue
+            
+            # Calculate metrics
+            total_trades = len(day_trades)
+            total_pnl = sum([t.pnl or 0 for t in day_trades])
+            
+            winning_trades = [t for t in day_trades if (t.pnl or 0) > 0]
+            losing_trades = [t for t in day_trades if (t.pnl or 0) < 0]
+            
+            win_count = len(winning_trades)
+            win_rate = (win_count / total_trades * 100) if total_trades > 0 else 0
+            
+            max_profit = max([t.pnl or 0 for t in day_trades]) if day_trades else 0
+            max_loss = min([t.pnl or 0 for t in day_trades]) if day_trades else 0
+            
+            # Handle both date objects and strings
+            date_str = trade_date.isoformat() if hasattr(trade_date, 'isoformat') else str(trade_date)
+            
+            reports.append({
+                'date': date_str,
+                'trades': total_trades,
+                'pnl': round(total_pnl, 2),
+                'winRate': round(win_rate, 1),
+                'maxProfit': round(max_profit, 2),
+                'maxLoss': round(max_loss, 2)
+            })
+        
+        # Sort by date descending (most recent first)
+        reports.sort(key=lambda x: x['date'], reverse=True)
+        
+        logger.info(f"📊 Reports fetched: {len(reports)} days with trades")
+        return jsonify({'reports': reports}), 200
+        
+    except Exception as e:
+        logger.error(f"Reports fetch error: {e}")
+        return jsonify({'reports': [], 'error': str(e)}), 500
+
+@app.route('/download-report', methods=['GET'])
+def download_report():
+    """
+    Download daily trade report as CSV
+    
+    Query Params:
+        date: YYYY-MM-DD
+        
+    Returns:
+        CSV file with columns: Time, Symbol, Side, Entry, Exit, P&L, Status, Reason
+    """
+    try:
+        from flask import make_response
+        import io
+        
+        date_str = request.args.get('date')
+        if not date_str:
+            return jsonify({'error': 'Date parameter required'}), 400
+        
+        try:
+            target_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+        
+        # Get all trades for the date - only select columns we need
+        trades = db.session.query(
+            TradeInfo.timestamp,
+            TradeInfo.trading_symbol,
+            TradeInfo.side,
+            TradeInfo.entry_price,
+            TradeInfo.exit_price,
+            TradeInfo.pnl,
+            TradeInfo.status,
+            TradeInfo.exit_reason
+        ).filter(
+            TradeInfo.date == target_date
+        ).order_by(TradeInfo.timestamp).all()
+        
+        if not trades:
+            return jsonify({'error': 'No trades found for this date'}), 404
+        
+        # Create CSV data
+        csv_data = []
+        csv_data.append(['Time', 'Symbol', 'Side', 'Entry', 'Exit', 'P&L', 'Status', 'Reason'])
+        
+        for t in trades:
+            csv_data.append([
+                t.timestamp.strftime('%H:%M:%S') if t.timestamp else '',
+                t.trading_symbol or '',
+                t.side or '',
+                f"{t.entry_price:.2f}" if t.entry_price else '',
+                f"{t.exit_price:.2f}" if t.exit_price else '',
+                f"{t.pnl:.2f}" if t.pnl else '',
+                t.status or '',
+                t.exit_reason or ''
+            ])
+        
+        # Convert to CSV string
+        output = io.StringIO()
+        import csv
+        writer = csv.writer(output)
+        writer.writerows(csv_data)
+        csv_string = output.getvalue()
+        output.close()
+        
+        # Create response
+        response = make_response(csv_string)
+        response.headers['Content-Type'] = 'text/csv'
+        response.headers['Content-Disposition'] = f'attachment; filename=trade_report_{date_str}.csv'
+        
+        logger.info(f"📥 CSV download: {len(trades)} trades for {date_str}")
+        return response
+        
+    except Exception as e:
+        logger.error(f"CSV download error: {e}")
+        return jsonify({'error': str(e)}), 500
 
 # -------------------------------------------------------------------
 # INITIALIZATION

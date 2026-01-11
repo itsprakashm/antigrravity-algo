@@ -637,9 +637,148 @@ function ActivePositionsBar({ positions, prices }) {
     );
 }
 
+function ReportCard({ report, onDownload }) {
+    const [expanded, setExpanded] = useState(false);
+    const [trades, setTrades] = useState([]);
+    const [loadingTrades, setLoadingTrades] = useState(false);
+
+    const fetchTrades = async () => {
+        if (trades.length > 0) {
+            setExpanded(!expanded);
+            return;
+        }
+
+        setLoadingTrades(true);
+        try {
+            const res = await axios.get(`${API_URL}/trades?date=${report.date}`);
+            if (res.data.trades) {
+                setTrades(res.data.trades);
+                setExpanded(true);
+            }
+        } catch (e) {
+            console.error('Failed to fetch trades:', e);
+        } finally {
+            setLoadingTrades(false);
+        }
+    };
+
+    return (
+        <div className="bg-slate-900/50 border border-slate-700 rounded-xl overflow-hidden">
+            {/* Summary Header */}
+            <div className="p-6">
+                <div className="flex items-start justify-between mb-4">
+                    <div>
+                        <h3 className="text-2xl font-black text-white mb-1">{report.date}</h3>
+                        <p className="text-sm text-slate-500">{report.trades} trades</p>
+                    </div>
+                    <div className={`px-4 py-2 rounded-lg text-lg font-bold ${report.pnl >= 0
+                        ? 'bg-green-500/20 text-green-400'
+                        : 'bg-red-500/20 text-red-400'
+                        }`}>
+                        {report.pnl >= 0 ? '+' : ''}₹{report.pnl.toFixed(2)}
+                    </div>
+                </div>
+
+                {/* Metrics Grid */}
+                <div className="grid grid-cols-3 gap-4 mb-4">
+                    <div className="bg-slate-800/50 rounded-lg p-3">
+                        <div className="text-xs text-slate-500 font-bold mb-1">WIN RATE</div>
+                        <div className="text-xl font-bold text-blue-400">{report.winRate}%</div>
+                    </div>
+                    <div className="bg-slate-800/50 rounded-lg p-3">
+                        <div className="text-xs text-slate-500 font-bold mb-1">MAX PROFIT</div>
+                        <div className="text-xl font-bold text-green-400">₹{report.maxProfit}</div>
+                    </div>
+                    <div className="bg-slate-800/50 rounded-lg p-3">
+                        <div className="text-xs text-slate-500 font-bold mb-1">MAX LOSS</div>
+                        <div className="text-xl font-bold text-red-400">₹{report.maxLoss}</div>
+                    </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex gap-2">
+                    <button
+                        onClick={fetchTrades}
+                        className="flex-1 bg-slate-800 border border-slate-600 text-white py-2 rounded-lg hover:bg-slate-700 transition-all font-bold text-sm flex items-center justify-center gap-2"
+                    >
+                        {loadingTrades ? 'Loading...' : expanded ? '▼ Hide Trades' : '▶ View Trades'}
+                    </button>
+                    <button
+                        onClick={() => onDownload(report.date)}
+                        className="flex-1 bg-blue-500/20 border border-blue-500/50 text-blue-400 py-2 rounded-lg hover:bg-blue-500/30 transition-all font-bold text-sm"
+                    >
+                        Download CSV
+                    </button>
+                </div>
+            </div>
+
+            {/* Expandable Trades Table */}
+            {expanded && trades.length > 0 && (
+                <div className="border-t border-slate-700 bg-slate-950/50">
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead className="bg-slate-900 text-slate-400 font-bold uppercase text-xs">
+                                <tr>
+                                    <th className="px-4 py-3 text-left">Date</th>
+                                    <th className="px-4 py-3 text-left">Time</th>
+                                    <th className="px-4 py-3 text-left">Symbol</th>
+                                    <th className="px-4 py-3 text-left">Side</th>
+                                    <th className="px-4 py-3 text-right">Entry</th>
+                                    <th className="px-4 py-3 text-right">Exit</th>
+                                    <th className="px-4 py-3 text-right">P&L</th>
+                                    <th className="px-4 py-3 text-center">Status</th>
+                                    <th className="px-4 py-3 text-left">Reason</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800">
+                                {trades.map((trade, idx) => (
+                                    <tr key={idx} className="hover:bg-slate-800/30 transition-colors">
+                                        <td className="px-4 py-3 font-mono text-xs text-slate-400">
+                                            {trade.date || report.date}
+                                        </td>
+                                        <td className="px-4 py-3 font-mono text-xs text-slate-400">
+                                            {trade.time ? new Date(trade.time).toLocaleTimeString() : '-'}
+                                        </td>
+                                        <td className="px-4 py-3 font-medium text-white">{trade.symbol}</td>
+                                        <td className="px-4 py-3">
+                                            <span className={`px-2 py-1 rounded text-xs font-bold ${trade.side === 'BUY' ? 'bg-blue-500/20 text-blue-400' : 'bg-orange-500/20 text-orange-400'
+                                                }`}>
+                                                {trade.side}
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-mono text-slate-300">
+                                            ₹{trade.entry ? trade.entry.toFixed(2) : '-'}
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-mono text-slate-300">
+                                            ₹{trade.exit ? trade.exit.toFixed(2) : '-'}
+                                        </td>
+                                        <td className={`px-4 py-3 text-right font-mono font-bold ${trade.pnl >= 0 ? 'text-green-400' : 'text-red-400'
+                                            }`}>
+                                            {trade.pnl ? `₹${trade.pnl.toFixed(2)}` : '-'}
+                                        </td>
+                                        <td className="px-4 py-3 text-center">
+                                            <span className={`px-2 py-1 rounded text-xs font-bold ${trade.status === 'CLOSED' ? 'bg-slate-700 text-slate-300' : 'bg-blue-900/40 text-blue-400'
+                                                }`}>
+                                                {trade.status}
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3 text-xs text-slate-400">{trade.reason || '-'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 function ReportsPage({ systemHealth, userProfile, onLogout }) {
     const [reports, setReports] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [startDate, setStartDate] = useState('');
+    const [endDate, setEndDate] = useState('');
 
     useEffect(() => {
         fetchReports();
@@ -648,7 +787,18 @@ function ReportsPage({ systemHealth, userProfile, onLogout }) {
     const fetchReports = async () => {
         setLoading(true);
         try {
-            const res = await axios.get(`${API_URL}/reports`);
+            let url = `${API_URL}/reports`;
+
+            // Add date filters if provided
+            const params = new URLSearchParams();
+            if (startDate) params.append('start_date', startDate);
+            if (endDate) params.append('end_date', endDate);
+
+            if (params.toString()) {
+                url += `?${params.toString()}`;
+            }
+
+            const res = await axios.get(url);
             if (res.data.reports) {
                 setReports(res.data.reports);
             }
@@ -676,6 +826,17 @@ function ReportsPage({ systemHealth, userProfile, onLogout }) {
         }
     };
 
+    const handleFilter = () => {
+        fetchReports();
+    };
+
+    const handleReset = () => {
+        setStartDate('');
+        setEndDate('');
+        // Fetch all reports (last 30 days default)
+        setTimeout(() => fetchReports(), 100);
+    };
+
     return (
         <div className="h-screen flex flex-col overflow-hidden">
             {/* Header */}
@@ -696,6 +857,44 @@ function ReportsPage({ systemHealth, userProfile, onLogout }) {
                         <p className="text-slate-400">View and download historical trading performance</p>
                     </div>
 
+                    {/* Date Range Filter */}
+                    <div className="bg-slate-900/50 border border-slate-700 rounded-xl p-4 mb-6">
+                        <div className="flex flex-wrap items-end gap-4">
+                            <div className="flex-1 min-w-[200px]">
+                                <label className="block text-xs font-bold text-slate-400 mb-2">START DATE</label>
+                                <input
+                                    type="date"
+                                    value={startDate}
+                                    onChange={(e) => setStartDate(e.target.value)}
+                                    className="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-blue-500 transition-all"
+                                />
+                            </div>
+                            <div className="flex-1 min-w-[200px]">
+                                <label className="block text-xs font-bold text-slate-400 mb-2">END DATE</label>
+                                <input
+                                    type="date"
+                                    value={endDate}
+                                    onChange={(e) => setEndDate(e.target.value)}
+                                    className="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-blue-500 transition-all"
+                                />
+                            </div>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={handleFilter}
+                                    className="px-6 py-2 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-lg transition-all"
+                                >
+                                    Filter
+                                </button>
+                                <button
+                                    onClick={handleReset}
+                                    className="px-6 py-2 bg-slate-700 hover:bg-slate-600 text-white font-bold rounded-lg transition-all"
+                                >
+                                    Reset
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     {loading ? (
                         <div className="text-center py-12">
                             <div className="text-slate-400">Loading reports...</div>
@@ -707,42 +906,13 @@ function ReportsPage({ systemHealth, userProfile, onLogout }) {
                             <p className="text-slate-500">Reports will appear here once trading begins</p>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div className="space-y-4">
                             {reports.map((report, idx) => (
-                                <div key={idx} className="bg-slate-900/50 border border-slate-700 rounded-xl p-6 hover:border-blue-500/50 transition-all">
-                                    <div className="flex items-start justify-between mb-4">
-                                        <div>
-                                            <h3 className="text-lg font-bold text-white mb-1">{report.date}</h3>
-                                            <p className="text-sm text-slate-500">{report.trades} trades</p>
-                                        </div>
-                                        <div className={`px-3 py-1 rounded-lg text-sm font-bold ${report.pnl >= 0
-                                                ? 'bg-green-500/20 text-green-400'
-                                                : 'bg-red-500/20 text-red-400'
-                                            }`}>
-                                            {report.pnl >= 0 ? '+' : ''}₹{report.pnl.toFixed(2)}
-                                        </div>
-                                    </div>
-                                    <div className="space-y-2 mb-4">
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-slate-500">Win Rate</span>
-                                            <span className="text-white font-bold">{report.winRate}%</span>
-                                        </div>
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-slate-500">Max Profit</span>
-                                            <span className="text-green-400 font-bold">₹{report.maxProfit}</span>
-                                        </div>
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-slate-500">Max Loss</span>
-                                            <span className="text-red-400 font-bold">₹{report.maxLoss}</span>
-                                        </div>
-                                    </div>
-                                    <button
-                                        onClick={() => downloadReport(report.date)}
-                                        className="w-full bg-blue-500/20 border border-blue-500/50 text-blue-400 py-2 rounded-lg hover:bg-blue-500/30 transition-all font-bold text-sm"
-                                    >
-                                        Download CSV
-                                    </button>
-                                </div>
+                                <ReportCard
+                                    key={idx}
+                                    report={report}
+                                    onDownload={downloadReport}
+                                />
                             ))}
                         </div>
                     )}
