@@ -8,9 +8,10 @@ logger = logging.getLogger(__name__)
 class StrategyEngine:
     """
     Core trading logic engine.
-    - Probabilistic Signal Generation
-    - Multi-timeframe analysis
-    - Unified Exit Logic
+    - Probabilistic Signal Generation (NO HARD BLOCKS)
+    - Numeric confidence (0-100)
+    - Direction-aware exit logic
+    - Score clamping to 0-100
     """
     
     def __init__(self):
@@ -147,11 +148,15 @@ class StrategyEngine:
 
     def check_entry_signal(self, df_5m, df_15m):
         """
-        Generates Probabilistic Signal
+        Generates Probabilistic Signal with STRICT guarantees:
+        
         Returns: (Action, Confidence, Score, Reasons)
-        Action: BUY, SELL, HOLD
-        Confidence: HIGH, MEDIUM, LOW
-        Score: 0-100
+        - Action: BUY, SELL, HOLD
+        - Confidence: 0-100 (NUMERIC ONLY)
+        - Score: 0-100 (STRICTLY CLAMPED)
+        - Reasons: dict with full transparency
+        
+        NO HARD BLOCKS - only penalties affect score
         """
         reasons = {}
         score = 0
@@ -159,7 +164,7 @@ class StrategyEngine:
         try:
             # 1. Data Validation
             if df_5m is None or df_15m is None or len(df_5m) < 20:
-                return 'HOLD', 'LOW', 0, {'error': 'Insufficient Data'}
+                return 'HOLD', 0, 0, {'error': 'Insufficient Data'}
 
             last_5m = df_5m.iloc[-1]
             last_15m = df_15m.iloc[-1]
@@ -167,30 +172,33 @@ class StrategyEngine:
             # 1.5 Ensure Indicators exist
             if 'supertrend_dir' not in df_5m.columns:
                 df_5m = self.calculate_indicators(df_5m)
-                last_5m = df_5m.iloc[-1] # Refresh last row
+                last_5m = df_5m.iloc[-1]
             
             if 'supertrend_dir' not in df_15m.columns:
                 df_15m = self.calculate_indicators(df_15m)
-                last_15m = df_15m.iloc[-1] # Refresh last row
+                last_15m = df_15m.iloc[-1]
             
-            # 2. Regime Filter (Influence, not Block)
+            # 2. Regime Filter (Influence via penalty, NOT block)
             regime, penalty, regime_reason = self.classify_market_regime(df_15m)
-            score += 20 + penalty # Base 20 pts for regime, subtract penalty
-            reasons['regime'] = f"{regime} ({penalty} pts)"
+            score += 20 + penalty # Base 20, apply penalty
+            reasons['regime'] = f"{regime} ({penalty:+d} pts)"
             
             # 3. Trend Alignment (Primary Driver)
             trend_5m = last_5m['supertrend_dir']
             trend_15m = last_15m['supertrend_dir']
             
+            # Default direction based on 5m for evaluation
+            direction = 'BUY' if trend_5m == 1 else 'SELL'
+            
             if trend_5m == trend_15m:
                 score += 40
-                reasons['trend'] = f"Aligned {trend_5m} (+40 pts)"
-                direction = 'BUY' if trend_5m == 1 else 'SELL'
+                reasons['trend'] = f"Aligned {int(trend_5m)} (+40 pts)"
+                aligned = True
             else:
-                reasons['trend'] = "Misaligned (0 pts)"
-                # If trends conflict, we are biased to HOLD unless other factors are extreme
-                # But to avoid freezing, we check if 5m is fresh crossover
-                return 'HOLD', 'LOW', score, reasons
+                # PENALTY instead of block - misalignment is severe but not absolute
+                score -= 30  # Heavy penalty but not blocking
+                aligned = False
+                reasons['trend'] = f"Misaligned (-30 pts)"
 
             # 4. Momentum (RSI)
             rsi = last_5m.get('rsi', 50)
@@ -199,20 +207,20 @@ class StrategyEngine:
                     score += 20
                     reasons['rsi'] = f"BullishZone {rsi:.1f} (+20)"
                 elif rsi > 70:
-                    score -= 10 # Overbought caution
+                    score -= 10
                     reasons['rsi'] = f"Overbought {rsi:.1f} (-10)"
                 elif 40 < rsi < 50:
-                    score += 5 # Weak bullish
+                    score += 5
                     reasons['rsi'] = f"Recovering {rsi:.1f} (+5)"
                 else: 
-                    score -= 20 # Bearish RSI in Bull trend
+                    score -= 20
                     reasons['rsi'] = f"Divergence {rsi:.1f} (-20)"
             else: # SELL
                 if 30 <= rsi <= 50:
                     score += 20
                     reasons['rsi'] = f"BearishZone {rsi:.1f} (+20)"
                 elif rsi < 30:
-                    score -= 10 # Oversold caution
+                    score -= 10
                     reasons['rsi'] = f"Oversold {rsi:.1f} (-10)"
                 elif 50 < rsi < 60:
                     score += 5
@@ -231,25 +239,31 @@ class StrategyEngine:
                 score += 5 
                 reasons['volume'] = "Normal (+5)"
 
-            # 6. Final Decision
+            # 6. CLAMP SCORE to 0-100 range (CRITICAL)
+            score = max(0, min(100, score))
             reasons['total_score'] = score
             
-            if score >= 75:
-                return direction, 'HIGH', score, reasons
+            # 7. Derive Confidence from Score (NUMERIC 0-100)
+            confidence = score  # Direct mapping
+            
+            # 8. Final Action Decision
+            if score < 30:
+                action = 'HOLD'
+            elif score >= 75:
+                action = direction
             elif score >= 50:
-                return direction, 'MEDIUM', score, reasons
-            elif score >= 30:
-                # Weak signal, might risk it if other factors OK, but generally HOLD
-                return 'HOLD', 'LOW', score, reasons
+                action = direction
             else:
-                return 'HOLD', 'LOW', score, reasons
+                # 30-49: Weak signal zone
+                action = 'HOLD'
+            
+            return action, confidence, score, reasons
 
         except Exception as e:
             logger.error(f"Signal Logic Error: {e}", exc_info=True)
-            return 'HOLD', 'LOW', 0, {'error': str(e)}
+            return 'HOLD', 0, 0, {'error': str(e)}
 
     def calculate_delta_score(self, delta):
-        # Additional confirmation from Options Desk
         d = abs(delta)
         if 0.45 <= d <= 0.60:
             return 10
@@ -262,7 +276,15 @@ class StrategyEngine:
     
     def check_exit_condition(self, position, current_price, current_time, time_exit_str="15:15"):
         """
-        Unified Exit Logic
+        DIRECTION-AWARE Exit Logic for LONG OPTIONS
+        
+        For CE (Call): Entry is BUY, profit when price goes UP
+        For PE (Put): Entry is BUY, profit when price goes UP (premium increases when underlying falls)
+        
+        Both are LONG positions, so exit logic is consistent:
+        - TSL/SL below current price (price falling triggers exit)
+        - Target above current price (price rising hits target)
+        
         Returns: (should_exit, exit_price, reason)
         """
         # Validate inputs
@@ -282,14 +304,17 @@ class StrategyEngine:
             pass
 
         # 2. Trailing Stop (Highest Priority)
+        # For LONG: Exit if price falls to or below TSL
         if tsl > 0 and current_price <= tsl:
             return True, tsl, "TRAILING_SL"
 
-        # 3. Hard Stop
+        # 3. Hard Stop Loss
+        # For LONG: Exit if price falls to or below SL
         if sl > 0 and current_price <= sl:
             return True, sl, "HARD_SL"
 
         # 4. Target
+        # For LONG: Exit if price rises to or above Target
         if target > 0 and current_price >= target:
             return True, target, "TARGET"
 
@@ -297,8 +322,8 @@ class StrategyEngine:
 
     def update_trailing_sl(self, position, current_price):
         """
-        Updates TSL based on price movement.
-        Only moves UP.
+        Updates TSL for LONG positions.
+        TSL only moves UP (protecting profit as price rises).
         """
         entry = float(position.get('entry', 0))
         current_tsl = float(position.get('trailing_sl', 0) or position.get('sl', 0))
@@ -319,9 +344,7 @@ class StrategyEngine:
             if new_tsl > current_tsl:
                 return new_tsl
                 
-        # 3. Standard Trail (keep risk tight)
-        # If price moves up significantly, follow it
-        # E.g. TSL is always at least max(current_tsl, price - (price * 0.15))
+        # 3. Standard Trail (85% of current price)
         standard_trail = current_price * 0.85
         if standard_trail > current_tsl:
             return standard_trail

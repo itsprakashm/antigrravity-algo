@@ -23,6 +23,7 @@ class SignalAnalysisService:
     def get_signal_analysis(self, symbol: str, fut_token: str) -> Dict:
         """
         Get complete signal analysis showing all conditions.
+        Returns numeric confidence (0-100) matching strategy engine.
         """
         try:
             # 1. Get Live Price
@@ -39,13 +40,10 @@ class SignalAnalysisService:
             pcr_data = self.pcr_service.get_pcr(symbol)
             vix_data = self.vix_service.get_vix() if self.vix_service else {'status': 'UNAVAILABLE'}
             
-            # 4. Strategy Analysis
-            # We use the EXACT same method as LiveEngine
+            # 4. Strategy Analysis (Now returns numeric confidence)
             action, confidence, score, reasons = self.strategy.check_entry_signal(df_5m, df_15m)
             
             # 5. Format Output
-            # Construct a human-readable breakdown from the 'reasons' dict returned by strategy
-            
             conditions = {}
             
             # Trend
@@ -56,7 +54,7 @@ class SignalAnalysisService:
             
             # RSI
             conditions['rsi'] = {
-                'status': 'PASS' if score > 0 else 'NEUTRAL', # Simplification
+                'status': 'PASS' if score > 0 else 'NEUTRAL',
                 'details': reasons.get('rsi', 'Unknown')
             }
             
@@ -83,6 +81,14 @@ class SignalAnalysisService:
                 'value': vix_data.get('vix', 'N/A'),
                 'regime': vix_data.get('regime', 'N/A')
             }
+            
+            # Map numeric confidence to label for backward compatibility
+            if confidence >= 75:
+                confidence_label = "HIGH"
+            elif confidence >= 50:
+                confidence_label = "MEDIUM"
+            else:
+                confidence_label = "LOW"
 
             return {
                 'status': 'OK',
@@ -90,9 +96,11 @@ class SignalAnalysisService:
                 'current_price': current_price,
                 'verdict': {
                     'action': action,
-                    'confidence': confidence,
+                    'confidence': confidence,  # Numeric 0-100
+                    'confidence_label': confidence_label,  # For display
                     'score': score,
-                    'primary_reason': f"Score {score}/100 based on Trend, RSI, and Volume."
+                    'primary_reason': f"Score {score}/100 based on Trend, RSI, and Volume.",
+                    'passed_conditions': sum(1 for c in conditions.values() if isinstance(c, dict) and c.get('status') == 'PASS')
                 },
                 'conditions': conditions,
                 'raw_reasons': reasons,

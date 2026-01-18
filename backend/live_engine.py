@@ -1,10 +1,10 @@
 import time
 import logging
 from datetime import datetime, timedelta
-import pandas as pd # Ensure pandas is imported if needed for type hints or internal logic
+import pandas as pd
 from models import db, TradeInfo
 from config import Config
-from notifications import send_telegram_message
+from notifications import send_entry_alert, send_exit_alert, send_eod_report
 from emergency_stop import kill_switch
 from risk_manager import RiskManager
 from performance_tracker import PerformanceTracker
@@ -37,6 +37,9 @@ class LiveTradingEngine:
         # Greeks Cache
         self.greeks_cache = {}
         self.greeks_cache_ttl = 60
+        
+        # EOD Report flag
+        self.eod_report_sent = None
 
     def start(self):
         self.running = True
@@ -87,7 +90,7 @@ class LiveTradingEngine:
 
         # 3. Pulse Log (Heartbeat)
         if (now - self.last_pulse).total_seconds() > 60:
-            logger.info(f"💓 System Pulse | Active Threads: {self.ws_price_service.is_connected()} | PNL Today: TBD")
+            logger.info(f"💓 System Pulse | WS: {self.ws_price_service.is_connected()}")
             self.last_pulse = now
 
         with self.app.app_context():
@@ -108,19 +111,20 @@ class LiveTradingEngine:
             else:
                 # Check for New Entry
                 last_check = self.last_signal_check.get(symbol)
-                # Rate limit signal checks to every 1 minute
                 if last_check is None or (now - last_check).total_seconds() >= 60:
                     self.handle_signal_check(symbol, now)
                     self.last_signal_check[symbol] = now
                     
         except Exception as e:
-            logger.error(f"Error processing {symbol}: {e}")
+            logger.error(f"Error processing {symbol}: {e}", exc_info=True)
 
     def handle_open_trade(self, trade, now):
+        """
+        Manages ACTIVE trades with strict DB-first logic
+        """
         # 1. Get Live Price
         ltp = self.ws_price_service.get_price(trade.instrument_token)
         
-        # Fail-safe: If WS dead, try to fetch via API (not implemented here, but logic implies robust fetch)
         if not ltp:
             return
 
@@ -134,7 +138,6 @@ class LiveTradingEngine:
         if new_tsl > trade.trailing_sl:
             trade.trailing_sl = new_tsl
             db.session.commit()
-            # logger.info(f"📈 TSL Updated: {trade.trading_symbol} -> {new_tsl}")
 
         # 3. Check Exit
         position_dict = {
@@ -148,69 +151,77 @@ class LiveTradingEngine:
         )
 
         if should_exit:
-            logger.info(f"🔻 EXIT TRIGGERED: {trade.trading_symbol} | Reason: {reason} at {ltp}")
+            logger.info(f"🔻 EXIT TRIGGERED: {trade.trading_symbol} | {reason} at {ltp}")
             
             # Execute and Update DB
             closed_trade = self.execution.close_position(trade.id, ltp, reason)
             
             if closed_trade:
-                # 🔔 Send Notification only if DB confirmed
-                from notifications import send_exit_alert
+                # Send notification ONLY if DB confirmed
                 send_exit_alert(closed_trade)
 
     def handle_signal_check(self, symbol, now):
-        # 1. Fetch Market Data
+        """
+        FULLY SEPARATED Signal Generation with complete observability
+        
+        LOGIC FLOW:
+        1. Fetch data
+        2. Generate signal (ALWAYS logged, even if HOLD)
+        3. Apply filters (PCR/VIX downgrade confidence, don't block)
+        4. Execution gating (based on NUMERIC confidence)
+        5. If executed -> DB -> Telegram
+        6. If NOT executed -> Still logged for audit
+        """
+        # === STEP 1: Fetch Market Data ===
         fut_token = Config.INSTRUMENTS[symbol]['token']
-        # Allow slightly older data (30s) to prevent "silence"
         current_futures_price = self.ws_price_service.get_price(fut_token, max_age_seconds=30)
         
         if not current_futures_price:
             logger.warning(f"⚠️ No Pricing Data for {symbol}")
             return
 
-        # 2. Fetch Historical Data
-        # We need historical data to produce a signal.
+        # === STEP 2: Fetch Historical Data ===
         df_5m = self.historical_service.get_candles(fut_token, "NFO", "FIVE_MINUTE", now-timedelta(days=2), now)
         df_15m = self.historical_service.get_candles(fut_token, "NFO", "FIFTEEN_MINUTE", now-timedelta(days=5), now)
         
-        # 3. Strategy Analysis
-        # check_entry_signal now returns (Action, Confidence, Score, Reasons)
-        # It handles None/Empty internally and returns HOLD
+        # === STEP 3: Generate Signal (ALWAYS) ===
         action, confidence, score, reasons = self.strategy.check_entry_signal(df_5m, df_15m)
         
-        # Log Logic (Transparency)
-        if action != 'HOLD':
-            logger.info(f"🧐 Signal Eval {symbol}: {action} ({confidence}) | Score: {score} | Reasons: {reasons}")
+        # === SIGNAL LOGGING (Transparency) ===
+        logger.info(f"📊 SIGNAL: {symbol} | Action: {action} | Confidence: {confidence}/100 | Score: {score} | Reasons: {reasons}")
         
         if action == 'HOLD':
+            # Signal generated but no action - still logged
             return
             
-        # 4. Confirmation Filters (Inflence Confidence, Don't Block unless Critical)
+        # === STEP 4: Filter Application (Downgrades, NOT Blocks) ===
+        original_confidence = confidence
         
-        # A. PCR
+        # A. PCR Filter
         pcr_allowed, pcr_reason = self.pcr_service.check_trade_permission(symbol, action)
         if not pcr_allowed:
-            # Downgrade confidence instead of blocking, unless completely opposed
-            if confidence == 'HIGH': confidence = 'MEDIUM'
-            elif confidence == 'MEDIUM': confidence = 'LOW'
-            logger.info(f"⚠️ PCR Divergence: {pcr_reason}. Confidence downgraded to {confidence}")
-            reasons['pcr_warning'] = pcr_reason
+            # Downgrade by 20 points instead of blocking
+            confidence = max(0, confidence - 20)
+            logger.info(f"⚠️ PCR Divergence: {pcr_reason}. Confidence: {original_confidence} -> {confidence}")
+            reasons['pcr_penalty'] = f"-20pts: {pcr_reason}"
 
-        # B. VIX
+        # B. VIX Filter
         if self.vix_service:
             vix_allowed, vix_reason = self.vix_service.check_trade_permission(vix_threshold=40.0)
             if not vix_allowed:
-                # VIX > 40 is dangerous. Downgrade heavily.
-                confidence = 'LOW'
-                reasons['vix_warning'] = vix_reason
+                # Severe downgrade for extreme volatility
+                confidence = max(0, confidence - 30)
+                logger.info(f"⚠️ VIX Warning: {vix_reason}. Confidence: {original_confidence} -> {confidence}")
+                reasons['vix_penalty'] = f"-30pts: {vix_reason}"
         
-        # 5. Execution Gating
-        if confidence == 'LOW':
-            # We strictly do not trade LOW confidence signals in this version
-            logger.info(f"⛔ Signal Ignored (Low Confidence): {action} {symbol} | Score: {score}")
+        # === STEP 5: Execution Gating (Numeric Threshold) ===
+        if confidence < 50:
+            # Below threshold but STILL LOGGED (not silent)
+            logger.info(f"⛔ SIGNAL SKIPPED: {action} {symbol} | Confidence {confidence}/100 below threshold (50)")
+            logger.info(f"   Reasons: {reasons}")
             return
             
-        # 6. Instrument Selection
+        # === STEP 6: Instrument Selection ===
         expiry = self.ws_price_service.instrument_resolver.get_current_expiry(symbol)
         strike = self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
         opt_type = 'CE' if action == 'BUY' else 'PE'
@@ -225,45 +236,49 @@ class LiveTradingEngine:
             logger.warning(f"⚠️ Option Price Unavailable: {token}")
             return
 
-        # 7. Position Sizing (Risk Management)
-        # Adjust risk based on confidence
-        risk_pct = 2.0 if confidence == 'HIGH' else 1.0
+        # === STEP 7: Position Sizing (Confidence-based) ===
+        # Map confidence to risk percentage
+        if confidence >= 75:
+            risk_pct = 2.0  # High confidence
+        elif confidence >= 50:
+            risk_pct = 1.0  # Medium confidence
+        else:
+            risk_pct = 0.5  # Low confidence (shouldn't reach here due to gating)
         
         qty = self.risk_manager.calculate_position_size(
-            account_balance=100000, # TODO: fetch real balance
+            account_balance=100000,
             entry_price=opt_ltp,
-            sl_price=opt_ltp * 0.9, # Provisional SL for sizing
+            sl_price=opt_ltp * 0.9,
             lot_size=Config.INSTRUMENTS[symbol]['lot_size'],
             risk_pct=risk_pct
         )
         
-        # 8. Execution
-        logger.info(f"⚡ EXECUTING {action}: {symbol} {opt_type} | Qty: {qty} | Conf: {confidence}")
+        # === STEP 8: Execution ===
+        logger.info(f"⚡ EXECUTING {action}: {symbol} {opt_type} @ {strike} | Qty: {qty} | Conf: {confidence}/100")
         
         trade = self.execution.place_order(
             symbol=self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token),
             token=token, 
-            side='BUY', # Always BUY options
+            side='BUY',  # Always BUY options
             quantity=qty, 
             price=opt_ltp
         )
         
         if trade:
-            # Set Strategy Properties
+            # === DB UPDATE ===
             trade.strategy_direction = action
-            trade.stop_loss = opt_ltp * 0.90 # 10% SL
+            trade.stop_loss = opt_ltp * 0.90  # 10% SL
             risk = opt_ltp - trade.stop_loss
-            trade.target = opt_ltp + (risk * 2) # 1:2 Risk Reward
-            trade.entry_reason = f"Score: {score} | {reasons}"
+            trade.target = opt_ltp + (risk * 2)  # 1:2 RR
+            trade.entry_reason = f"Conf:{confidence} Score:{score} | {reasons}"
             db.session.commit()
             
-            # 🔔 Send Notification only if DB confirmed
-            from notifications import send_entry_alert
+            # === TELEGRAM NOTIFICATION (Only after DB success) ===
             send_entry_alert(trade)
 
     def generate_eod_report(self):
         """
-        Generates and sends End of Day Report from DB.
+        Generates End of Day Report STRICTLY from SQLite
         """
         try:
             with self.app.app_context():
@@ -289,10 +304,8 @@ class LiveTradingEngine:
                 else:
                     stats['win_rate'] = 0
                 
-                from notifications import send_eod_report
                 send_eod_report(stats)
                 logger.info(f"📅 EOD Report Sent for {today}")
                 
         except Exception as e:
             logger.error(f"EOD Report Logic Error: {e}", exc_info=True)
-
