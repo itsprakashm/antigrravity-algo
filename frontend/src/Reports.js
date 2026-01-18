@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { FileText, Calendar, Download, TrendingUp, TrendingDown } from 'lucide-react';
 
-const API_URL = 'http://localhost:5000';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
 function Reports() {
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
@@ -246,8 +246,8 @@ function Reports() {
                                             </td>
                                             <td className="px-6 py-4">
                                                 <span className={`px-2 py-1 rounded-lg text-xs font-bold ${t.status === 'CLOSED'
-                                                        ? 'bg-slate-700 text-slate-300'
-                                                        : 'bg-blue-500/20 text-blue-400 border border-blue-500/50'
+                                                    ? 'bg-slate-700 text-slate-300'
+                                                    : 'bg-blue-500/20 text-blue-400 border border-blue-500/50'
                                                     }`}>
                                                     {t.status || 'UNKNOWN'}
                                                 </span>

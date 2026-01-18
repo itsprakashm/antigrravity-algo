@@ -10,9 +10,12 @@ import Analytics from './Analytics';
 import ProfessionalHeader from './ProfessionalHeader';
 import SignalStream from './SignalStream';
 import Reports from './Reports';
+import ErrorBoundary from './ErrorBoundary';
 import './professional.css';
 
-const API_URL = 'http://localhost:5000';
+// Environment-based configuration
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+const WS_URL = process.env.REACT_APP_WS_URL || API_URL;
 
 function App() {
     const [socket, setSocket] = useState(null);
@@ -30,9 +33,33 @@ function App() {
     const [lastHeartbeat, setLastHeartbeat] = useState(Date.now());
     const [globalError, setGlobalError] = useState(null);
 
-    // WebSocket Connection
+    // Loading States (NEW)
+    const [loading, setLoading] = useState({
+        positions: true,
+        marketData: true,
+        signals: true,
+        pcr: true,
+        vix: true,
+        initial: true
+    });
+
+    // Online/Offline State (NEW)
+    const [isOnline, setIsOnline] = useState(navigator.onLine);
+
+    // WebSocket Connection with Security & Reconnection
     useEffect(() => {
-        const newSocket = io(API_URL);
+        const authToken = localStorage.getItem('authToken');
+
+        const newSocket = io(WS_URL, {
+            auth: authToken ? { token: authToken } : {},
+            reconnection: true,
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 5000,
+            reconnectionAttempts: 10,
+            timeout: 20000,
+            transports: ['websocket', 'polling'] // Fallback to polling if WebSocket fails
+        });
+
         setSocket(newSocket);
 
         newSocket.on('connect', () => {
@@ -41,10 +68,28 @@ function App() {
             setGlobalError(null);
         });
 
-        newSocket.on('disconnect', () => {
-            console.warn('⚠️ WebSocket Disconnected');
+        newSocket.on('disconnect', (reason) => {
+            console.warn('⚠️ WebSocket Disconnected:', reason);
             setSystemHealth(prev => ({ ...prev, backend_connected: false, ws_connected: false }));
+            if (reason === 'io server disconnect') {
+                // Server disconnected, manually reconnect
+                newSocket.connect();
+            }
             setGlobalError("Real-time connection lost. Reconnecting...");
+        });
+
+        newSocket.on('reconnect_attempt', (attemptNumber) => {
+            console.log(`🔄 Reconnection Attempt ${attemptNumber}...`);
+        });
+
+        newSocket.on('reconnect', (attemptNumber) => {
+            console.log(`✅ Reconnected after ${attemptNumber} attempts`);
+            setGlobalError(null);
+        });
+
+        newSocket.on('reconnect_failed', () => {
+            console.error('❌ Reconnection failed after maximum attempts');
+            setGlobalError("Cannot reconnect to server. Please refresh the page.");
         });
 
         newSocket.on('price_update', (data) => {
@@ -58,7 +103,35 @@ function App() {
             setGlobalError("Cannot connect to trading engine.");
         });
 
-        return () => newSocket.close();
+        return () => {
+            newSocket.off('connect');
+            newSocket.off('disconnect');
+            newSocket.off('price_update');
+            newSocket.off('connect_error');
+            newSocket.off('reconnect');
+            newSocket.close();
+        };
+    }, []);
+
+    // Offline/Online Detection (NEW)
+    useEffect(() => {
+        const handleOffline = () => {
+            setIsOnline(false);
+            setGlobalError("No internet connection. Please check your network.");
+        };
+
+        const handleOnline = () => {
+            setIsOnline(true);
+            setGlobalError(null);
+        };
+
+        window.addEventListener('offline', handleOffline);
+        window.addEventListener('online', handleOnline);
+
+        return () => {
+            window.removeEventListener('offline', handleOffline);
+            window.removeEventListener('online', handleOnline);
+        };
     }, []);
 
     // Health Check & Polling
@@ -94,26 +167,35 @@ function App() {
         fetchProfile();
     }, []);
 
-    // Fetch Positions (High Frequency)
+    // Fetch Positions (Reduced frequency: 2s → 10s)
     useEffect(() => {
         const fetchPositions = async () => {
+            if (!isOnline) return; // Skip if offline
+
             try {
                 const res = await axios.get(`${API_URL}/positions`);
-                if (res.data.positions) setPositions(res.data.positions);
+                if (res.data.positions) {
+                    setPositions(res.data.positions);
+                    setLoading(prev => ({ ...prev, positions: false }));
+                }
             } catch (e) {
                 console.error("Positions Sync Error", e);
+                setLoading(prev => ({ ...prev, positions: false }));
             }
         };
         fetchPositions();
-        const interval = setInterval(fetchPositions, 2000); // 2s polling for active trades
+        const interval = setInterval(fetchPositions, 10000); // REDUCED: 2s → 10s
         return () => clearInterval(interval);
-    }, []);
+    }, [isOnline]);
 
-    // Fetch Risk Metrics (VIX, PCR)
+    // Fetch Risk Metrics (Reduced frequency: 10s → 30s)
     useEffect(() => {
         const fetchMetrics = async () => {
+            if (!isOnline) return;
+
             try {
-                // Parallel fetch to avoid one failure blocking others
+                setLoading(prev => ({ ...prev, pcr: true, vix: true }));
+
                 const [vixRes, niftyPcrRes, bnPcrRes] = await Promise.allSettled([
                     axios.get(`${API_URL}/health/vix`),
                     axios.get(`${API_URL}/health/pcr?underlying=NIFTY`),
@@ -132,14 +214,17 @@ function App() {
                     setPcrData(prev => ({ ...prev, BANKNIFTY: bnPcrRes.value.data }));
                 }
 
+                setLoading(prev => ({ ...prev, pcr: false, vix: false }));
+
             } catch (e) {
                 console.warn("Metrics fetch warning", e);
+                setLoading(prev => ({ ...prev, pcr: false, vix: false }));
             }
         };
         fetchMetrics();
-        const interval = setInterval(fetchMetrics, 30000);
+        const interval = setInterval(fetchMetrics, 30000); // REDUCED: 10s → 30s
         return () => clearInterval(interval);
-    }, []);
+    }, [isOnline]);
 
     // Fetch Market Analysis
     useEffect(() => {
@@ -506,4 +591,13 @@ function ReportsPage({ systemHealth, userProfile, onLogout, lastHeartbeat, onDow
     );
 }
 
-export default App;
+// Wrap App with ErrorBoundary for production safety
+function AppWithErrorBoundary() {
+    return (
+        <ErrorBoundary>
+            <App />
+        </ErrorBoundary>
+    );
+}
+
+export default AppWithErrorBoundary;
