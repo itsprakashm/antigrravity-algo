@@ -43,31 +43,47 @@ class SignalAnalysisService:
             # 4. Strategy Analysis (Now returns numeric confidence)
             action, confidence, score, reasons = self.strategy.check_entry_signal(df_5m, df_15m)
             
-            # 5. Format Output
+            # DEBUG: Log what we received
+            logger.info(f"Signal Analysis for {symbol}:")
+            logger.info(f"  Action: {action}, Confidence: {confidence}, Score: {score}")
+            logger.info(f"  Reasons keys: {list(reasons.keys())}")
+            logger.info(f"  Reasons: {reasons}")
+            
+            # Check if we have data issues
+            if df_5m is None or len(df_5m) < 20:
+                logger.warning(f"Insufficient 5m data for {symbol}: {len(df_5m) if df_5m is not None else 0} candles")
+            if df_15m is None or len(df_15m) < 20:
+                logger.warning(f"Insufficient 15m data for {symbol}: {len(df_15m) if df_15m is not None else 0} candles")
+            
+            # 5. Format Output with better defaults
             conditions = {}
             
             # Trend
+            trend_detail = reasons.get('trend', 'No trend data available')
             conditions['trend'] = {
-                'status': 'PASS' if 'Aligned' in str(reasons.get('trend', '')) else 'FAIL',
-                'details': reasons.get('trend', 'Unknown')
+                'status': 'PASS' if 'Aligned' in str(trend_detail) else 'FAIL',
+                'details': trend_detail
             }
             
             # RSI
+            rsi_detail = reasons.get('rsi', 'RSI calculation pending')
             conditions['rsi'] = {
                 'status': 'PASS' if score > 0 else 'NEUTRAL',
-                'details': reasons.get('rsi', 'Unknown')
+                'details': rsi_detail
             }
             
             # Volume
+            volume_detail = reasons.get('volume', 'Volume data pending')
             conditions['volume'] = {
-                'status': 'PASS' if 'High' in str(reasons.get('volume', '')) else 'NEUTRAL',
-                'details': reasons.get('volume', 'Unknown')
+                'status': 'PASS' if 'High' in str(volume_detail) else 'NEUTRAL',
+                'details': volume_detail
             }
             
             # Regime
+            regime_detail = reasons.get('regime', 'Regime analysis pending')
             conditions['market_regime'] = {
-                'status': 'WARNING' if 'Vol' in str(reasons.get('regime', '')) or 'Chop' in str(reasons.get('regime', '')) else 'PASS',
-                'details': reasons.get('regime', 'Unknown')
+                'status': 'WARNING' if 'Vol' in str(regime_detail) or 'Chop' in str(regime_detail) else 'PASS',
+                'details': regime_detail
             }
 
             # PCR
