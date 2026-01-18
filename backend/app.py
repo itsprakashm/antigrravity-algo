@@ -67,6 +67,28 @@ data_loader = DataLoader(angel_auth)
 backtest_engine = BacktestEngine(angel_auth)
 historical_service = HistoricalDataService(angel_auth)
 
+# --- MYSQL DATABASE SERVICE ---
+# Initialize MySQL for advanced analytics and data storage
+mysql_db = None
+try:
+    from mysql_service import get_mysql_service
+    from config import MYSQL_CONFIG
+    
+    logger.info(f"🔍 MySQL Config: {MYSQL_CONFIG}")
+    mysql_db = get_mysql_service(MYSQL_CONFIG)
+    if mysql_db:
+        logger.info("✅ MySQL database connected for analytics")
+    else:
+        logger.warning("⚠️ MySQL not available, using SQLite only")
+except Exception as e:
+    logger.error(f"❌ MySQL initialization failed: {e}")
+    import traceback
+    traceback.print_exc()
+    mysql_db = None
+
+# Make MySQL service available globally
+app.config['MYSQL_DB'] = mysql_db
+
 # --- NEW WEBSOCKET ARCHITECTURE ---
 from websocket_price_service import WebSocketPriceService
 from instrument_master_resolver import InstrumentMasterResolver
@@ -84,7 +106,8 @@ ws_price_service = WebSocketPriceService(
     socketio, 
     app.config, 
     instrument_resolver,
-    atm_service
+    atm_service,
+    mysql_db  # Pass MySQL service for data storage
 )
 
 # Initialize Live Engine (Injected with WS Service and Historical Service)
@@ -211,6 +234,21 @@ def token_diagnostic():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/mysql-diagnostic', methods=['GET'])
+def mysql_diagnostic():
+    """Diagnostic endpoint to check MySQL integration"""
+    try:
+        return jsonify({
+            'app_mysql_db': mysql_db is not None,
+            'ws_mysql_db': ws_price_service.mysql_db is not None,
+            'ws_connected': ws_price_service.is_connected(),
+            'prices_count': len(ws_price_service.prices),
+            'mysql_test': 'Run test_mysql_direct.py to verify MySQL storage works'
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/positions', methods=['GET'])
 def get_current_positions():
     """Get all open positions for dashboard (Active Positions Panel)"""
@@ -252,6 +290,52 @@ def get_current_positions():
     except Exception as e:
         logger.error(f"Positions Fetch Error: {e}")
         return jsonify({'positions': [], 'today_pnl': 0, 'error': str(e)})
+
+
+@app.route('/close-trade/<int:trade_id>', methods=['POST'])
+def close_trade(trade_id):
+    """
+    Manually close a trade
+    
+    Body: {
+        "exit_price": float (optional, defaults to entry price),
+        "exit_reason": str (optional, defaults to "MANUAL_CLOSE")
+    }
+    """
+    try:
+        trade = TradeInfo.query.get(trade_id)
+        
+        if not trade:
+            return jsonify({'success': False, 'error': 'Trade not found'}), 404
+        
+        if trade.status == 'CLOSED':
+            return jsonify({'success': False, 'error': 'Trade already closed'}), 400
+        
+        data = request.get_json() or {}
+        exit_price = data.get('exit_price', trade.entry_price)
+        exit_reason = data.get('exit_reason', 'MANUAL_CLOSE')
+        
+        # Close the trade
+        trade.status = 'CLOSED'
+        trade.exit_price = exit_price
+        trade.exit_reason = exit_reason
+        trade.pnl = (exit_price - trade.entry_price) * trade.quantity
+        
+        db.session.commit()
+        
+        logger.info(f"✅ Trade {trade_id} closed manually: {trade.symbol} P&L: ₹{trade.pnl}")
+        
+        return jsonify({
+            'success': True,
+            'trade_id': trade_id,
+            'symbol': trade.symbol,
+            'pnl': trade.pnl,
+            'exit_reason': exit_reason
+        })
+        
+    except Exception as e:
+        logger.error(f"Close trade error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 
@@ -705,21 +789,131 @@ def get_trades():
             pass
             
     trades = query.order_by(TradeInfo.timestamp.desc()).all()
+    
+    # Calculate summary statistics
+    total_trades = len(trades)
+    winning_trades = sum(1 for t in trades if t.pnl and t.pnl > 0)
+    losing_trades = sum(1 for t in trades if t.pnl and t.pnl < 0)
+    total_pnl = sum(t.pnl for t in trades if t.pnl)
+    win_rate = (winning_trades / total_trades * 100) if total_trades > 0 else 0
+    
     result = []
     for t in trades:
+        # Calculate P&L percentage
+        pnl_pct = 0
+        if t.entry_price and t.exit_price and t.entry_price > 0:
+            pnl_pct = ((t.exit_price - t.entry_price) / t.entry_price) * 100
+        
+        # Format entry and exit times
+        entry_time = t.timestamp.strftime('%H:%M:%S') if t.timestamp else 'N/A'
+        exit_time = 'N/A'
+        if t.exit_reason and t.timestamp:
+            # If we have exit data, estimate exit time (you may have a separate field)
+            exit_time = t.timestamp.strftime('%H:%M:%S')
+        
         result.append({
             'id': t.id,
             'date': t.date.isoformat() if t.date else None,
             'time': t.timestamp.isoformat() if t.timestamp else None,
-            'symbol': t.trading_symbol,
+            'entry_time': entry_time,
+            'exit_time': exit_time,
+            'symbol': t.symbol or 'UNKNOWN',
+            'trading_symbol': t.trading_symbol,
             'side': t.side,
             'entry': t.entry_price,
             'exit': t.exit_price,
+            'entry_price': t.entry_price,  # Add for frontend compatibility
+            'exit_price': t.exit_price,    # Add for frontend compatibility
             'pnl': t.pnl,
+            'pnl_pct': round(pnl_pct, 2),
             'status': t.status,
-            'reason': t.exit_reason
+            'reason': t.exit_reason or t.entry_reason or 'N/A',
+            'entry_reason': t.entry_reason,
+            'exit_reason': t.exit_reason,
+            'quantity': t.quantity,
+            'stop_loss': t.stop_loss,
+            'target': t.target
         })
-    return jsonify({'trades': result})
+    
+    return jsonify({
+        'trades': result,
+        'summary': {
+            'total_trades': total_trades,
+            'winning_trades': winning_trades,
+            'losing_trades': losing_trades,
+            'net_pnl': round(total_pnl, 2),
+            'win_rate': round(win_rate, 2)
+        }
+    })
+
+
+@app.route('/download-report', methods=['GET'])
+def download_report():
+    """Download trade report as CSV"""
+    import csv
+    import io
+    from flask import make_response
+    
+    date_filter = request.args.get('date')  # YYYY-MM-DD
+    
+    query = TradeInfo.query
+    if date_filter:
+        try:
+            target_date = datetime.strptime(date_filter, "%Y-%m-%d").date()
+            query = query.filter(TradeInfo.date == target_date)
+        except ValueError:
+            return jsonify({'error': 'Invalid date format'}), 400
+    
+    trades = query.order_by(TradeInfo.timestamp.desc()).all()
+    
+    # Create CSV in memory
+    output = io.StringIO()
+    writer = csv.writer(output)
+    
+    # Write header
+    writer.writerow([
+        'Date', 'Entry Time', 'Exit Time', 'Symbol', 'Trading Symbol', 
+        'Side', 'Quantity', 'Entry Price', 'Exit Price', 'P&L', 'P&L %',
+        'Stop Loss', 'Target', 'Status', 'Entry Reason', 'Exit Reason'
+    ])
+    
+    # Write data
+    for t in trades:
+        entry_time = t.timestamp.strftime('%H:%M:%S') if t.timestamp else 'N/A'
+        exit_time = 'N/A'
+        if t.exit_reason and t.timestamp:
+            exit_time = t.timestamp.strftime('%H:%M:%S')
+        
+        pnl_pct = 0
+        if t.entry_price and t.exit_price and t.entry_price > 0:
+            pnl_pct = ((t.exit_price - t.entry_price) / t.entry_price) * 100
+        
+        writer.writerow([
+            t.date.isoformat() if t.date else '',
+            entry_time,
+            exit_time,
+            t.symbol or '',
+            t.trading_symbol or '',
+            t.side or '',
+            t.quantity or 0,
+            t.entry_price or 0,
+            t.exit_price or 0,
+            t.pnl or 0,
+            round(pnl_pct, 2),
+            t.stop_loss or 0,
+            t.target or 0,
+            t.status or '',
+            t.entry_reason or '',
+            t.exit_reason or ''
+        ])
+    
+    # Create response
+    output.seek(0)
+    response = make_response(output.getvalue())
+    response.headers['Content-Type'] = 'text/csv'
+    response.headers['Content-Disposition'] = f'attachment; filename=trade_report_{date_filter or "all"}.csv'
+    
+    return response
 
 # -------------------------------------------------------------------
 # INITIALIZATION
@@ -787,6 +981,71 @@ def get_ws_logs():
             return jsonify({'logs': "".join(lines[-100:])})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+@app.route('/rate-limiter-stats', methods=['GET'])
+def get_rate_limiter_stats():
+    """Get rate limiter statistics to monitor API usage"""
+    try:
+        from rate_limiter import historical_data_limiter, market_data_limiter, order_api_limiter
+        
+        return jsonify({
+            'status': 'OK',
+            'historical_data': historical_data_limiter.get_stats(),
+            'market_data': market_data_limiter.get_stats(),
+            'order_api': order_api_limiter.get_stats(),
+            'timestamp': datetime.now().isoformat()
+        })
+    except Exception as e:
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+@app.route('/analytics', methods=['GET'])
+def get_analytics():
+    """Get comprehensive analytics data from MySQL"""
+    try:
+        start_date = request.args.get('start')
+        end_date = request.args.get('end')
+        
+        if not mysql_db:
+            return jsonify({
+                'status': 'ERROR',
+                'error': 'MySQL not configured. Please set up MySQL database for analytics.'
+            }), 503
+        
+        # Parse dates
+        try:
+            start = datetime.strptime(start_date, '%Y-%m-%d').date() if start_date else date.today()
+            end = datetime.strptime(end_date, '%Y-%m-%d').date() if end_date else date.today()
+        except ValueError:
+            return jsonify({'status': 'ERROR', 'error': 'Invalid date format'}), 400
+        
+        # Get trade analysis for the end date
+        analysis = mysql_db.get_trade_analysis(end)
+        
+        # Get missed opportunities
+        missed = mysql_db.get_missed_opportunities(start, end)
+        
+        # Get signal effectiveness
+        days_diff = (end - start).days + 1
+        signals = mysql_db.get_signal_effectiveness(days_diff)
+        
+        # Get daily trades for the end date
+        trades = mysql_db.get_daily_trades(end)
+        
+        return jsonify({
+            'status': 'OK',
+            'analysis': analysis or {},
+            'missed_opportunities': missed or [],
+            'signal_effectiveness': signals or [],
+            'trades': trades or [],
+            'date_range': {
+                'start': start.isoformat(),
+                'end': end.isoformat()
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Analytics error: {e}", exc_info=True)
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
 
 if __name__ == '__main__':
     # Ensure tables exist

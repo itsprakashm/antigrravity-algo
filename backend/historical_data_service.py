@@ -8,12 +8,18 @@ STRICT SEPARATION:
 - This service is for HISTORICAL data only
 - NO live price fetching
 - Used for indicator calculations and backtesting
+
+RATE LIMITING:
+- Integrated rate limiter to prevent "Access denied" errors
+- Caching to reduce API calls
+- Exponential backoff on failures
 """
 
 import logging
 import pandas as pd
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
+from rate_limiter import get_historical_api
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +39,7 @@ class HistoricalDataService:
     
     def __init__(self, angel_auth):
         self.auth = angel_auth
+        self.api = get_historical_api()  # Rate-limited API wrapper
         
     def get_candles(
         self, 
@@ -40,10 +47,11 @@ class HistoricalDataService:
         exchange: str,
         interval: str, 
         from_date: datetime, 
-        to_date: datetime
+        to_date: datetime,
+        use_cache: bool = True
     ) -> Optional[pd.DataFrame]:
         """
-        Fetch historical candle data.
+        Fetch historical candle data with rate limiting and caching.
         
         Args:
             token: Instrument token
@@ -51,6 +59,7 @@ class HistoricalDataService:
             interval: FIVE_MINUTE, FIFTEEN_MINUTE, ONE_DAY, etc.
             from_date: Start datetime
             to_date: End datetime
+            use_cache: Whether to use cached data (default: True)
             
         Returns:
             DataFrame with OHLCV data or None
@@ -66,9 +75,13 @@ class HistoricalDataService:
                 "todate": to_date.strftime('%Y-%m-%d %H:%M')
             }
             
-            logger.debug(f"📊 Fetching historical candles: {token} {interval}")
+            logger.info(f"📊 Fetching {interval} candles for token {token} from {params['fromdate']} to {params['todate']}")
             
-            response = self.auth.get_instance().getCandleData(params)
+            # Use rate-limited API call
+            def _fetch():
+                return self.auth.get_instance().getCandleData(params)
+            
+            response = self.api.call(_fetch, use_cache=use_cache, max_retries=3)
             
             if response and response.get('data'):
                 df = pd.DataFrame(
@@ -84,14 +97,14 @@ class HistoricalDataService:
                     if col in df.columns:
                         df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
                 
-                logger.debug(f"✅ Fetched {len(df)} candles")
+                logger.info(f"✅ Fetched {len(df)} {interval} candles for token {token}")
                 return df
             else:
-                logger.warning(f"⚠️ No data returned for {token}")
+                logger.warning(f"⚠️ No data returned for token {token} {interval} - Response: {response}")
                 return None
                 
         except Exception as e:
-            logger.error(f"❌ Candle data fetch failed: {e}", exc_info=True)
+            logger.error(f"❌ Candle data fetch failed for token {token}: {e}")
             return None
             
     def get_5m_and_15m_data(
