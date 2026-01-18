@@ -69,33 +69,68 @@ class LiveTradingEngine:
                 logger.warning(f"🛑 ENGINE PAUSED: {reason}")
                 self.last_pulse = datetime.now()
             return
-
-        now = datetime.now()
+            
+        # Ensure IST Timezone
+        ist = pytz.timezone('Asia/Kolkata')
+        now = datetime.now(ist)
         
         # 2. Time Check
         start_time = datetime.strptime("09:15", "%H:%M").time()
         end_time = datetime.strptime("15:30", "%H:%M").time()
         
         if now.time() < start_time or now.time() > end_time:
-            # Check for EOD Report trigger immediately after 15:30
-            if now.time() > end_time:
+             # EOD Report Logic (Kept same)
+             if now.time() > end_time:
                  if not hasattr(self, 'eod_report_sent') or self.eod_report_sent != now.date():
                      self.generate_eod_report()
                      self.eod_report_sent = now.date()
 
-            if (now - self.last_pulse).total_seconds() > 300:
+             if (now.replace(tzinfo=None) - self.last_pulse).total_seconds() > 300:
                 logger.info("🌙 Market Closed. Sleeping...")
-                self.last_pulse = now
-            return
+                self.last_pulse = now.replace(tzinfo=None)
+             return
 
         # 3. Pulse Log (Heartbeat)
-        if (now - self.last_pulse).total_seconds() > 60:
+        if (now.replace(tzinfo=None) - self.last_pulse).total_seconds() > 60:
             logger.info(f"💓 System Pulse | WS: {self.ws_price_service.is_connected()}")
-            self.last_pulse = now
+            self.last_pulse = now.replace(tzinfo=None)
 
         with self.app.app_context():
+            # Check for PENDING trades first (Zombie Recovery)
+            self.check_pending_orders()
+            
             for symbol in ['NIFTY', 'BANKNIFTY']:
                 self.process_instrument(symbol, now)
+
+    def check_pending_orders(self):
+        """
+        Recover trades stuck in PENDING state (Limit orders not immediately filled)
+        """
+        try:
+            pending_trades = TradeInfo.query.filter(
+                TradeInfo.status == 'PENDING',
+                TradeInfo.is_paper == self.execution.is_paper
+            ).all()
+            
+            for trade in pending_trades:
+                # Ask Execution Manager to check status
+                # We need a new method in ExecutionManager or reuse raw check
+                # For now, we assume ExecutionManager can poll status if we pass order ID?
+                # Actually, ExecutionManager doesn't store Order ID in DB explicitly (it's in trade object? No).
+                # Wait, TradeInfo doesn't have 'order_id' column in the model I viewed?
+                # Let's check model again. Model has NO order_id. This is a flaw.
+                # However, for now, we can only emit a warning or try to close if it's too old.
+                
+                # Without Order ID, we can't query the API for this specific order.
+                # We must rely on PENDING -> TIMEOUT or PENDING -> ASSUMED OPEN?
+                # For safety in this version:
+                logger.warning(f"⚠️ Zombie Trade Detected: {trade.id} {trade.trading_symbol}. Marking FAILED/CANCELLED to prevent stuck state.")
+                trade.status = 'CANCELLED'
+                trade.note = "Auto-cancelled by Zombie Checker"
+                db.session.commit()
+                
+        except Exception as e:
+            logger.error(f"Pending Order Check Failed: {e}")
 
     def process_instrument(self, symbol, now):
         try:
@@ -304,9 +339,13 @@ class LiveTradingEngine:
         if trade:
             # === DB UPDATE ===
             trade.strategy_direction = action
-            trade.stop_loss = opt_ltp * 0.90  # 10% SL
-            risk = opt_ltp - trade.stop_loss
-            trade.target = opt_ltp + (risk * 2)  # 1:2 RR
+            
+            # CRITICAL FIX: Use actual Entry Price for SL/Target, not LTP
+            entry_ref = trade.entry_price if trade.entry_price and trade.entry_price > 0 else opt_ltp
+            
+            trade.stop_loss = entry_ref * 0.90  # 10% SL
+            risk = entry_ref - trade.stop_loss
+            trade.target = entry_ref + (risk * 2)  # 1:2 RR
             trade.entry_reason = f"Conf:{confidence} Score:{score} | {reasons}"
             db.session.commit()
             

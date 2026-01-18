@@ -115,14 +115,60 @@ class VIXService:
                         'source': 'CACHE'
                     }
             
-            # 3. Fallback: No data available
+            # 3. Try REST API (Fallback for Weekends/Market Closed)
+            api_data = self._fetch_from_api()
+            if api_data:
+                return api_data
+
+            # 4. Fallback: No data available
             logger.warning("⚠️ India VIX data unavailable")
             return {'status': 'ERROR', 'error': 'VIX data unavailable'}
             
         except Exception as e:
             logger.error(f"❌ VIX Fetch Error: {e}")
             return {'status': 'ERROR', 'error': str(e)}
-    
+
+    def _fetch_from_api(self):
+        """Fetch VIX from REST API (Fallback)"""
+        try:
+            if not self.angel_auth:
+                return None
+                
+            # Fetch LTP from NSE CM
+            # Note: "INDIA VIX" symbol name might vary, but token "26017" is standard for NSE data.
+            # Using ltpData requires correct trading symbol.
+            # We try standard Known Symbols.
+            
+            # Try fetching by Token (if API supports it in newer versions, or use Search)
+            # Standard smartAPI ltpData takes: exchange, tradingsymbol, symboltoken
+            
+            # We will use the VIX token "26017" which we know.
+            # Trading Symbol for VIX is usually "INDIA VIX"
+            
+            resp = self.angel_auth.get_instance().ltpData("NSE", "INDIA VIX", self.INDIA_VIX_TOKEN)
+            
+            if resp and resp.get('status') and resp.get('data'):
+                vix_value = float(resp['data']['ltp'])
+                regime = self._classify_vix_regime(vix_value)
+                
+                # Update Cache
+                self.vix_cache = {
+                    'value': vix_value,
+                    'regime': regime,
+                    'timestamp': datetime.now()
+                }
+                
+                return {
+                    'status': 'OK',
+                    'vix': vix_value,
+                    'regime': regime,
+                    'timestamp': datetime.now().isoformat(),
+                    'source': 'API_FALLBACK'
+                }
+        except Exception as e:
+            logger.debug(f"VIX API Fallback failed: {e}")
+            return None
+
     def _classify_vix_regime(self, vix: float) -> str:
         """
         Classify current volatility regime
