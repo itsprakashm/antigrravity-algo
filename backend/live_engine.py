@@ -74,6 +74,12 @@ class LiveTradingEngine:
         end_time = datetime.strptime("15:30", "%H:%M").time()
         
         if now.time() < start_time or now.time() > end_time:
+            # Check for EOD Report trigger immediately after 15:30
+            if now.time() > end_time:
+                 if not hasattr(self, 'eod_report_sent') or self.eod_report_sent != now.date():
+                     self.generate_eod_report()
+                     self.eod_report_sent = now.date()
+
             if (now - self.last_pulse).total_seconds() > 300:
                 logger.info("🌙 Market Closed. Sleeping...")
                 self.last_pulse = now
@@ -116,12 +122,6 @@ class LiveTradingEngine:
         
         # Fail-safe: If WS dead, try to fetch via API (not implemented here, but logic implies robust fetch)
         if not ltp:
-            # Check if we have futures price for correlation
-            fut_token = Config.INSTRUMENTS[trade.symbol]['token']
-            fut_price = self.ws_price_service.get_price(fut_token)
-            if fut_price: 
-                 # Maybe allow estimated exit? risky. Just log.
-                 logger.warning(f"⚠️ Blind Spot: Option Price Missing for {trade.trading_symbol}. Futures: {fut_price}")
             return
 
         # 2. Update Dynamic TSL
@@ -149,10 +149,14 @@ class LiveTradingEngine:
 
         if should_exit:
             logger.info(f"🔻 EXIT TRIGGERED: {trade.trading_symbol} | Reason: {reason} at {ltp}")
-            # Corrected Signature: id, price, reason
-            success = self.execution.close_position(trade.id, ltp, reason)
-            if success:
-                send_telegram_message(f"🔻 EXIT: {trade.trading_symbol}\nPrice: {ltp}\nP&L: {(ltp - trade.entry_price)*trade.quantity:.2f}\nReason: {reason}")
+            
+            # Execute and Update DB
+            closed_trade = self.execution.close_position(trade.id, ltp, reason)
+            
+            if closed_trade:
+                # 🔔 Send Notification only if DB confirmed
+                from notifications import send_exit_alert
+                send_exit_alert(closed_trade)
 
     def handle_signal_check(self, symbol, now):
         # 1. Fetch Market Data
@@ -253,5 +257,42 @@ class LiveTradingEngine:
             trade.entry_reason = f"Score: {score} | {reasons}"
             db.session.commit()
             
-            send_telegram_message(f"✅ ENTRY: {symbol} {action}\nStrike: {strike} {opt_type}\nQty: {qty}\nScore: {score}\nConf: {confidence}")
+            # 🔔 Send Notification only if DB confirmed
+            from notifications import send_entry_alert
+            send_entry_alert(trade)
+
+    def generate_eod_report(self):
+        """
+        Generates and sends End of Day Report from DB.
+        """
+        try:
+            with self.app.app_context():
+                today = datetime.now().date()
+                trades = TradeInfo.query.filter(TradeInfo.date == today).all()
+                
+                if not trades:
+                    logger.info("No trades today. Skipping EOD report.")
+                    return
+
+                stats = {
+                    'date': today.strftime("%Y-%m-%d"),
+                    'total_trades': len(trades),
+                    'wins': sum(1 for t in trades if (t.pnl or 0) > 0),
+                    'losses': sum(1 for t in trades if (t.pnl or 0) <= 0),
+                    'net_pnl': sum((t.pnl or 0) for t in trades),
+                    'max_profit': max([(t.pnl or 0) for t in trades], default=0),
+                    'max_loss': min([(t.pnl or 0) for t in trades], default=0)
+                }
+                
+                if stats['total_trades'] > 0:
+                    stats['win_rate'] = round((stats['wins'] / stats['total_trades']) * 100, 1)
+                else:
+                    stats['win_rate'] = 0
+                
+                from notifications import send_eod_report
+                send_eod_report(stats)
+                logger.info(f"📅 EOD Report Sent for {today}")
+                
+        except Exception as e:
+            logger.error(f"EOD Report Logic Error: {e}", exc_info=True)
 

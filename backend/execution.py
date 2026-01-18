@@ -5,7 +5,6 @@ import time
 from datetime import datetime
 from models import db, TradeInfo
 from config import Config
-from notifications import send_telegram_message, notify_order_filled
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +12,12 @@ class ExecutionManager:
     """
     Handles all Order Execution with Angel One.
     Supports PAPER and LIVE modes.
+    Responsibilities:
+    1. Place Orders (Raw API)
+    2. Manage DB State (TradeInfo)
+    3. Return Success/Fail to Caller
+    
+    Strictly NO Notification logic here.
     """
     def __init__(self, angel_auth):
         self.angel_auth = angel_auth 
@@ -88,6 +93,7 @@ class ExecutionManager:
     def place_order(self, symbol, token, side, quantity, price=0, product='INTRADAY'):
         """
         Entry Order Placement. Creates DB Record.
+        Returns TradeInfo object ONLY if DB commit succeeds.
         """
         order_id, fill_price, status = self._execute_order_raw(symbol, token, side, quantity, price, product)
         
@@ -106,28 +112,29 @@ class ExecutionManager:
                     entry_price=fill_price,
                     status='OPEN' if status == 'COMPLETE' else 'PENDING',
                     is_paper=self.is_paper,
-                    entry_time=datetime.now() # Explicitly set time
+                    entry_time=datetime.now()
                 )
                 db.session.add(new_trade)
                 db.session.commit()
                 
-                notify_order_filled(symbol, side, quantity, fill_price, status)
+                logger.info(f"✅ Trade Created in DB: ID {new_trade.id} | {symbol}")
                 return new_trade
             except Exception as e:
                 logger.error(f"DB Record Error: {e}")
+                db.session.rollback()
                 return None
         return None
 
     def close_position(self, trade_id, exit_price, reason):
         """
         Exit Order Placement. Updates DB Record.
-        Arguments matches LiveEngine call: (trade_id, exit_price, reason)
+        Returns Updated Trade object on success.
         """
         try:
             trade = TradeInfo.query.get(trade_id)
             if not trade or trade.status != 'OPEN':
                 logger.warning(f"Trade {trade_id} not eligible for closing.")
-                return False
+                return None
                 
             # For Options Buying, Exit is always SELL
             exit_side = 'SELL'
@@ -145,17 +152,18 @@ class ExecutionManager:
                 trade.status = 'CLOSED'
                 trade.exit_time = datetime.now()
                 
-                # PnL only valid if both prices exist
+                # PnL Calculation
                 if trade.entry_price and trade.exit_price:
                     trade.pnl = (trade.exit_price - trade.entry_price) * trade.quantity
                 
                 db.session.commit()
-                notify_order_filled(trade.trading_symbol, exit_side, trade.quantity, trade.exit_price, "CLOSED")
-                return True
+                logger.info(f"✅ Trade Closed in DB: ID {trade.id} | PnL: {trade.pnl}")
+                return trade
             else:
-                logger.error(f"Falied to close trade {trade_id}. Status: {status}")
-                return False
+                logger.error(f"Failed to close trade {trade_id}. Status: {status}")
+                return None
                 
         except Exception as e:
             logger.error(f"Close Position Exception: {e}", exc_info=True)
-            return False
+            db.session.rollback() # Safety rollback
+            return None
