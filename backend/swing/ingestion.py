@@ -160,6 +160,39 @@ class SwingIngestionEngine:
                             # Insert Batch
                             count = self.models.insert_candles(batch_data)
                             logger.info(f"    - Saved {count} candles for {chunk_start.date()} to {chunk_end.date()}")
+
+                            # Resample to Weekly (1W) if we just fetched Daily (1D)
+                            if interval_code == "1D":
+                                try:
+                                    logger.info(f"    - Resampling 1D data to 1W...")
+                                    # df index is already datetime
+                                    df_weekly = df.resample('W-FRI').agg({
+                                        'open': 'first',
+                                        'high': 'max',
+                                        'low': 'min',
+                                        'close': 'last',
+                                        'volume': 'sum'
+                                    }).dropna()
+
+                                    if not df_weekly.empty:
+                                        weekly_batch_data = []
+                                        for index, row in df_weekly.iterrows():
+                                            weekly_batch_data.append((
+                                                symbol,
+                                                "1W",
+                                                index.to_pydatetime(),
+                                                row['open'],
+                                                row['high'],
+                                                row['low'],
+                                                row['close'],
+                                                row['volume']
+                                            ))
+                                        
+                                        w_count = self.models.insert_candles(weekly_batch_data)
+                                        logger.info(f"    - Saved {w_count} Weekly (1W) candles")
+                                except Exception as e:
+                                    logger.error(f"    ❌ Failed to resample/save weekly data: {e}")
+
                         else:
                             logger.warning(f"    - No data for {chunk_start.date()} to {chunk_end.date()}")
                             
