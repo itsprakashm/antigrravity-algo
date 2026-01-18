@@ -31,7 +31,7 @@ class SignalAnalysisService:
             
             # 2. Fetch History
             end_date = datetime.now()
-            start_date = end_date - timedelta(days=2)
+            start_date = end_date - timedelta(days=5) # Increased to 5 to handle weekends
             
             df_5m = self.historical_service.get_candles(fut_token, "NFO", "FIVE_MINUTE", start_date, end_date, use_cache=False)
             df_15m = self.historical_service.get_candles(fut_token, "NFO", "FIFTEEN_MINUTE", start_date - timedelta(days=3), end_date, use_cache=False)

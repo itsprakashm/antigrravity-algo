@@ -97,6 +97,10 @@ function App() {
             setLastHeartbeat(Date.now());
         });
 
+        newSocket.on('server_heartbeat', (data) => {
+            setLastHeartbeat(Date.now());
+        });
+
         newSocket.on('connect_error', (err) => {
             console.error("WS Connection Error:", err);
             setSystemHealth(prev => ({ ...prev, backend_connected: false }));

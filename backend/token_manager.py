@@ -122,6 +122,16 @@ def get_current_futures_token(symbol, current_date):
         ).order_by(InstrumentMaster.expiry).first()
         
         if inst:
+            # SAFETY CHECK: If the expiry is too far in the future (> 45 days),
+            # it means we matched a 'current' contract for a 'historical' date request
+            # because the historical contract is missing from our DB.
+            # In this case, return None so the caller falls back to Index Spot token.
+            days_diff = (inst.expiry - current_date).days
+            if days_diff > 45:
+                # logger or print not available here easily without import? logger is avail.
+                logger.warning(f"⚠️ Found Future {inst.name} but expiry {inst.expiry} is too far from {current_date} ({days_diff} days). Ignoring.")
+                return None, None
+                
             print(f"Found Futures for {symbol}: {inst.name} ({inst.expiry})")
             return inst.token, inst
         return None, None

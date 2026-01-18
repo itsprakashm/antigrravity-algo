@@ -111,7 +111,7 @@ class HistoricalDataService:
         self, 
         token: str, 
         exchange: str,
-        days_back: int = 5
+        days_back: int = 7  # Increased to 7 to safely cover weekends
     ) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame]]:
         """
         Convenience method to fetch both 5m and 15m data.

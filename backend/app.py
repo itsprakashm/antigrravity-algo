@@ -732,6 +732,23 @@ def login():
             instrument_resolver.clear_cache()
             
         threading.Thread(target=auto_update, daemon=True).start()
+        
+        # Start Server Heartbeat Thread (To keep Frontend "Online" during weekends)
+        def heartbeat_loop():
+            logger.info("💓 Server Heartbeat started")
+            while True:
+                try:
+                    socketio.emit('server_heartbeat', {'status': 'OK', 'timestamp': time.time()})
+                    time.sleep(5)
+                except Exception as e:
+                    logger.error(f"Heartbeat failed: {e}")
+                    time.sleep(5)
+                    
+        # Only start if not already running (using a simple flag or check)
+        # For simplicity in this context, we'll let it run. In production, prevent duplicates.
+        if not hasattr(app, 'heartbeat_started'):
+            threading.Thread(target=heartbeat_loop, daemon=True).start()
+            app.heartbeat_started = True
             
         return jsonify({'success': True, 'message': message})
     return jsonify({'success': False, 'message': message}), 401
@@ -774,16 +791,19 @@ def run_backtest():
         logger.error(f"Futures token lookup failed: {e}")
         backtest_log['steps'].append(f"Token lookup error: {str(e)}")
         
+    exchange = 'NFO' # Default for Futures
+    
     if not token and symbol in app.config['INSTRUMENTS']:
          token = app.config['INSTRUMENTS'][symbol]['token']
-         logger.warning(f"Using fallback Index token: {token}")
-         backtest_log['steps'].append(f"Using fallback Index token: {token}")
+         exchange = app.config['INSTRUMENTS'][symbol]['exchange']
+         logger.warning(f"Using fallback Index token: {token} ({exchange})")
+         backtest_log['steps'].append(f"Using fallback Index token: {token} ({exchange})")
     
     if token:
-        logger.info(f"Running backtest with token {token}...")
+        logger.info(f"Running backtest with token {token} on {exchange}...")
         backtest_log['steps'].append(f"Starting backtest execution...")
         
-        trades = backtest_engine.run_daily_backtest(symbol, token, start_date, end_date)
+        trades = backtest_engine.run_daily_backtest(symbol, token, start_date, end_date, exchange=exchange)
         
         logger.info(f"Backtest completed. Trades found: {len(trades)}")
         backtest_log['steps'].append(f"Backtest completed. Trades: {len(trades)}")

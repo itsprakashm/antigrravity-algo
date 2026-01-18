@@ -16,7 +16,7 @@ class BacktestEngine:
         self.results = []
         self.detailed_log = []  # Store detailed execution logs
         
-    def run_daily_backtest(self, symbol, token, start_date, end_date):
+    def run_daily_backtest(self, symbol, token, start_date, end_date, exchange='NFO'):
         """
         Run backtest day by day.
         Token passed here MUST be the FUTURES token for accurate signal generation.
@@ -29,6 +29,7 @@ class BacktestEngine:
             'event': 'backtest_started',
             'symbol': symbol,
             'token': token,
+            'exchange': exchange,
             'start_date': start_date,
             'end_date': end_date,
             'total_days': len(dates)
@@ -44,7 +45,7 @@ class BacktestEngine:
             }
             
             # Fetch 5m Data (Futures)
-            df_5m = self.loader.fetch_historical_intraday(token, date_str)
+            df_5m = self.loader.fetch_historical_intraday(token, date_str, exchange=exchange)
             
             if df_5m.empty:
                 day_log['events'].append({
