@@ -1,20 +1,43 @@
 
-# NIFTY Next 50 Constituents (As of 2024/2025)
-# User should verify this list periodically or automate fetching it from NSE.
-NIFTY_NEXT_50_SYMBOLS = [
-    "ABB", "ADANIENSOL", "ADANIGREEN", "ADANIPOWER", "ATGL", 
-    "AMBUJACEM", "APOLLOHOSP", "AUROPHARMA", "BAJAJHLDNG", "BANKBARODA",
-    "BERGEPAINT", "BEL", "BOSCHLTD", "BPCL", "BRITANNIA", "CANBK", 
-    "CHOLAFIN", "COLPAL", "DLF", "DMART", "DABUR", "GAIL", 
-    "GODREJCP", "HAVELLS", "HAL", "HDFCAMC", "ICICIGI", "ICICIPRULI", 
-    "IOC", "IRCTC", "INDUSTOWER", "NAUKRI", "INDIGO", "JINDALSTEL", 
-    "JIOFIN", "LTIM", "LICHSGFIN", "LICI", "MARICO", "MCDOWELL-N",
-    "MOTHERSON", "MUTHOOTFIN", "PIIND", "PGHH", "PNB", "SBICARD",
-    "SHREECEM", "SIEMENS", "SRF", "TORNTPHARM", "TRENT", "TVSMOTOR",
-    "UNITDSPR", "VBL", "VEDL", "ZOMATO", "ZYDUSLIFE"
-]
-# Note: The list above might have slightly more or less than 50 due to recent changes. 
-# The script will process whatever is in this list.
+import os
+import csv
+import logging
+
+logger = logging.getLogger(__name__)
+
+def load_nifty_next_50_symbols():
+    """
+    Load NIFTY Next 50 symbols from the CSV file located in the backend directory.
+    """
+    symbols = []
+    try:
+        # Path relative to this file: ../../backend/ind_niftynext50list.csv
+        # config.py is in backend/swing/
+        # csv is in backend/
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        csv_path = os.path.join(current_dir, '..', 'ind_niftynext50list.csv')
+        csv_path = os.path.abspath(csv_path)
+
+        if not os.path.exists(csv_path):
+            logger.error(f"CSV file not found at: {csv_path}")
+            # Fallback or empty? Raising specific error is better.
+            raise FileNotFoundError(f"Nifty Next 50 CSV not found at {csv_path}")
+
+        with open(csv_path, mode='r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if 'Symbol' in row and row['Symbol']:
+                    symbols.append(row['Symbol'].strip())
+        
+        logger.info(f"Loaded {len(symbols)} symbols from CSV.")
+        return symbols
+
+    except Exception as e:
+        logger.error(f"Failed to load symbols from CSV: {e}")
+        return []
+
+# Load symbols dynamically
+NIFTY_NEXT_50_SYMBOLS = load_nifty_next_50_symbols()
 
 EXCHANGE = "NSE"
 HISTORY_YEARS = 5
