@@ -86,7 +86,7 @@ class SwingIngestionEngine:
                         )
                         resolved_count += 1
             
-            logger.info(f"✅ Resolved and stored metadata for {resolved_count}/{len(NIFTY_NEXT_50_SYMBOLS)} stocks.")
+            logger.info(f"[OK] Resolved and stored metadata for {resolved_count}/{len(NIFTY_NEXT_50_SYMBOLS)} stocks.")
             return True
             
         except Exception as e:
@@ -111,7 +111,7 @@ class SwingIngestionEngine:
             return
 
         # 4. Loop Start
-        logger.info(f"🚀 Starting Ingestion for {len(stocks)} stocks. Range: {HISTORY_YEARS} Years.")
+        logger.info(f"[START] Starting Ingestion for {len(stocks)} stocks. Range: {HISTORY_YEARS} Years.")
         
         end_date = datetime.now()
         start_date = end_date - relativedelta(years=HISTORY_YEARS)
@@ -191,20 +191,20 @@ class SwingIngestionEngine:
                                         w_count = self.models.insert_candles(weekly_batch_data)
                                         logger.info(f"    - Saved {w_count} Weekly (1W) candles")
                                 except Exception as e:
-                                    logger.error(f"    ❌ Failed to resample/save weekly data: {e}")
+                                    logger.error(f"    [ERROR] Failed to resample/save weekly data: {e}")
 
                         else:
                             logger.warning(f"    - No data for {chunk_start.date()} to {chunk_end.date()}")
                             
                     except Exception as e:
-                        logger.error(f"    ❌ Error processing chunk {chunk_start} - {chunk_end} for {symbol}: {e}")
+                        logger.error(f"    [ERROR] Error processing chunk {chunk_start} - {chunk_end} for {symbol}: {e}")
                         # Continue to next chunk even if one fails
                         continue
                         
             # Sleep briefly between stocks (extra safety beyond rate limiter)
             time.sleep(0.5)
 
-        logger.info("✅ Full Ingestion Complete!")
+        logger.info("[SUCCESS] Full Ingestion Complete!")
 
 if __name__ == "__main__":
     engine = SwingIngestionEngine()
