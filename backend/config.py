@@ -39,3 +39,12 @@ class ProductionConfig(Config):
 
 class DevelopmentConfig(Config):
     DEBUG = True
+
+# MySQL Configuration for Advanced Analytics
+MYSQL_CONFIG = {
+    'host': 'localhost',
+    'port': 3306,
+    'database': 'algo_trading',
+    'user': 'root',
+    'password': ''  # Empty password for default XAMPP setup
+}

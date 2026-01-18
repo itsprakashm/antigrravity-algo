@@ -10,6 +10,10 @@ from notifications import send_telegram_message, notify_order_filled
 logger = logging.getLogger(__name__)
 
 class ExecutionManager:
+    """
+    Handles all Order Execution with Angel One.
+    Supports PAPER and LIVE modes.
+    """
     def __init__(self, angel_auth):
         self.angel_auth = angel_auth 
         self.is_paper = True 
@@ -20,16 +24,18 @@ class ExecutionManager:
 
     def _execute_order_raw(self, symbol, token, side, quantity, price=0, product='INTRADAY'):
         """
-        Internal method to place order with Angel One API and return result.
+        Internal method to place order with Angel One API.
         Returns: (order_id, fill_price, status)
         """
         if self.is_paper:
             order_id = f"PAPER_{str(uuid.uuid4())[:8]}"
-            # In paper mode, we assume fill at the 'price' passed (which should be LTP)
-            return order_id, price, 'COMPLETE'
+            return order_id, price if price > 0 else 0, 'COMPLETE'
 
         try:
             smart_api = self.angel_auth.get_instance()
+            if not smart_api:
+                return None, 0, 'FAILED_NO_AUTH'
+
             orderparams = {
                 "variety": "NORMAL",
                 "tradingsymbol": symbol,
@@ -45,7 +51,9 @@ class ExecutionManager:
                 "quantity": str(quantity)
             }
             
+            logger.info(f"📤 Placing Order: {side} {symbol} Qty={quantity}")
             response = smart_api.placeOrder(orderparams)
+            
             if response and 'data' in response and 'orderid' in response['data']:
                 order_id = response['data']['orderid']
                 
@@ -54,17 +62,20 @@ class ExecutionManager:
                 status = 'OPEN'
                 for _ in range(10): # 5 seconds max
                     time.sleep(0.5)
-                    book = smart_api.orderBook()
-                    if book and 'data' in book:
-                        my_order = next((o for o in book['data'] if o['orderid'] == order_id), None)
-                        if my_order:
-                            status = my_order['status'].upper()
-                            if status == 'COMPLETE':
-                                fill_price = float(my_order.get('averageprice', price))
-                                return order_id, fill_price, status
-                            elif status == 'REJECTED':
-                                logger.error(f"Order Rejected: {my_order.get('text')}")
-                                return order_id, 0, status
+                    try:
+                        book = smart_api.orderBook()
+                        if book and 'data' in book:
+                            my_order = next((o for o in book['data'] if o.get('orderid') == order_id), None)
+                            if my_order:
+                                status = my_order.get('status', 'OPEN').upper()
+                                if status == 'COMPLETE':
+                                    fill_price = float(my_order.get('averageprice', price))
+                                    return order_id, fill_price, status
+                                elif status == 'REJECTED':
+                                    logger.error(f"Order Rejected: {my_order.get('text')}")
+                                    return order_id, 0, status
+                    except Exception as poll_ex:
+                        logger.warning(f"Polling error: {poll_ex}")
                 
                 return order_id, fill_price, status
             else:
@@ -76,15 +87,15 @@ class ExecutionManager:
 
     def place_order(self, symbol, token, side, quantity, price=0, product='INTRADAY'):
         """
-        Legacy wrapper - creates a NEW TradeInfo record.
-        Used for Entry.
+        Entry Order Placement. Creates DB Record.
         """
         order_id, fill_price, status = self._execute_order_raw(symbol, token, side, quantity, price, product)
         
         if status in ['COMPLETE', 'OPEN']:
             try:
-                # Extract base symbol (NIFTY/BANKNIFTY) from trading symbol
-                base_symbol = 'NIFTY' if 'NIFTY' in symbol else 'BANKNIFTY' if 'BANK' in symbol else symbol
+                # Extract base symbol
+                base_symbol = 'NIFTY'
+                if 'BANK' in symbol: base_symbol = 'BANKNIFTY'
                 
                 new_trade = TradeInfo(
                     symbol=base_symbol,
@@ -94,7 +105,8 @@ class ExecutionManager:
                     quantity=quantity,
                     entry_price=fill_price,
                     status='OPEN' if status == 'COMPLETE' else 'PENDING',
-                    is_paper=self.is_paper
+                    is_paper=self.is_paper,
+                    entry_time=datetime.now() # Explicitly set time
                 )
                 db.session.add(new_trade)
                 db.session.commit()
@@ -108,55 +120,42 @@ class ExecutionManager:
 
     def close_position(self, trade_id, exit_price, reason):
         """
-        Closes an existing trade, executes exit order, and updates record.
-        
-        CRITICAL: For OPTIONS BUYING strategy:
-        - Entry: Always BUY the option (CE or PE)
-        - Exit: Always SELL the option
-        - P&L: Always (exit_price - entry_price) * quantity
-        
-        The trade.side field stores STRATEGY direction (BUY/SELL) for exit logic,
-        but actual order execution is:
-        - Entry: BUY (acquiring the option)
-        - Exit: SELL (closing the option position)
+        Exit Order Placement. Updates DB Record.
+        Arguments matches LiveEngine call: (trade_id, exit_price, reason)
         """
-        trade = TradeInfo.query.get(trade_id)
-        if not trade or trade.status != 'OPEN':
-            logger.warning(f"Trade {trade_id} not found or already closed")
-            return False
-            
-        # === OPTIONS TRADING: ALWAYS SELL TO EXIT ===
-        # When we BUY an option (CE or PE), we SELL it to close the position
-        # This is different from futures where BUY closes SELL and vice versa
-        exit_side = 'SELL'  # Always SELL options to exit (we bought them on entry)
-        
-        # For live, we use MARKET exit (price=0). For paper, we use the passed exit_price.
-        order_price = 0 if not self.is_paper else exit_price
-        
-        order_id, fill_price, status = self._execute_order_raw(
-            trade.trading_symbol, trade.instrument_token, exit_side, trade.quantity, order_price
-        )
-        
-        if status == 'COMPLETE':
-            trade.exit_price = fill_price if not self.is_paper else exit_price
-            trade.exit_reason = reason
-            trade.status = 'CLOSED'
-            
-            # === P&L CALCULATION FOR OPTION BUYERS ===
-            # When buying options (CE or PE), P&L is always:
-            # Profit = (Exit Premium - Entry Premium) * Quantity
-            # 
-            # This is TRUE for both:
-            # - BUY signal (CE): Premium rises = profit
-            # - SELL signal (PE): Premium rises = profit
-            # 
-            # The trade.side field is used for exit LOGIC (SL/Target direction),
-            # but P&L calculation is the same for all option buyers
-            trade.pnl = (trade.exit_price - trade.entry_price) * trade.quantity
+        try:
+            trade = TradeInfo.query.get(trade_id)
+            if not trade or trade.status != 'OPEN':
+                logger.warning(f"Trade {trade_id} not eligible for closing.")
+                return False
                 
-            db.session.commit()
-            notify_order_filled(trade.trading_symbol, exit_side, trade.quantity, trade.exit_price, "CLOSED")
-            return True
-        else:
-            logger.error(f"Failed to close position: {status}")
+            # For Options Buying, Exit is always SELL
+            exit_side = 'SELL'
+            
+            # Use 0 for Market Order in Live, exit_price for Paper
+            limit_price = 0 if not self.is_paper else exit_price
+            
+            order_id, fill_price, status = self._execute_order_raw(
+                trade.trading_symbol, trade.instrument_token, exit_side, trade.quantity, limit_price
+            )
+            
+            if status == 'COMPLETE':
+                trade.exit_price = fill_price
+                trade.exit_reason = reason
+                trade.status = 'CLOSED'
+                trade.exit_time = datetime.now()
+                
+                # PnL only valid if both prices exist
+                if trade.entry_price and trade.exit_price:
+                    trade.pnl = (trade.exit_price - trade.entry_price) * trade.quantity
+                
+                db.session.commit()
+                notify_order_filled(trade.trading_symbol, exit_side, trade.quantity, trade.exit_price, "CLOSED")
+                return True
+            else:
+                logger.error(f"Falied to close trade {trade_id}. Status: {status}")
+                return False
+                
+        except Exception as e:
+            logger.error(f"Close Position Exception: {e}", exc_info=True)
             return False

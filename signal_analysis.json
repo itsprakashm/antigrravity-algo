@@ -1,0 +1,73 @@
+{
+  "conditions": {
+    "entry_score": {
+      "breakdown": {
+        "rsi": 0,
+        "rsi_val": 85.1,
+        "supertrend": 30,
+        "vol_ratio": 3.2,
+        "volume": 20
+      },
+      "current": 50,
+      "required": ">= 70",
+      "status": "FAIL"
+    },
+    "market_regime": {
+      "current": "TRENDING",
+      "reason": "ATR healthy, no chop, no vol spike",
+      "required": "TRENDING (not choppy)",
+      "status": "PASS"
+    },
+    "pcr": {
+      "bias": "BEARISH",
+      "current": 0.88,
+      "required": "BUY: <1.3, SELL: >0.7",
+      "status": "PASS"
+    },
+    "rsi": {
+      "current": 85.1,
+      "required": "30-70 (avoid extremes)",
+      "status": "FAIL",
+      "value": 85.1
+    },
+    "supertrend_15m": {
+      "current": "BULLISH",
+      "required": "ALIGNED WITH 5m",
+      "status": "PASS",
+      "value": 1
+    },
+    "supertrend_5m": {
+      "current": "BULLISH",
+      "required": "ALIGNED WITH 15m",
+      "status": "PASS",
+      "value": 1
+    },
+    "vix": {
+      "current": 11.39,
+      "regime": "VERY_LOW",
+      "required": "< 40 (not extreme)",
+      "status": "PASS"
+    },
+    "volume": {
+      "current": 1182,
+      "ratio": 3.2,
+      "required": "> 369 (SMA)",
+      "status": "PASS"
+    }
+  },
+  "current_price": 25751.8,
+  "status": "OK",
+  "symbol": "NIFTY",
+  "timestamp": "2026-01-14T09:20:37.667933",
+  "verdict": {
+    "action": "WAIT",
+    "blocking_conditions": [
+      "rsi: 85.1 (need 30-70 (avoid extremes))",
+      "entry_score: 50 (need >= 70)"
+    ],
+    "confidence": "MEDIUM",
+    "passed_conditions": 6,
+    "reason": "BUY signal generated but 2 condition(s) failed: rsi: 85.1 (need 30-70 (avoid extremes)), entry_score: 50 (need >= 70)",
+    "total_conditions": 8
+  }
+}

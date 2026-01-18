@@ -45,12 +45,19 @@ class WebSocketPriceService:
     - Thread-safe price storage
     """
     
-    def __init__(self, angel_auth, socketio, app_config, instrument_master_resolver, atm_service):
+    def __init__(self, angel_auth, socketio, app_config, instrument_master_resolver, atm_service, mysql_db=None):
         self.angel_auth = angel_auth
         self.socketio = socketio
         self.app_config = app_config
         self.instrument_resolver = instrument_master_resolver
         self.atm_service = atm_service
+        self.mysql_db = mysql_db  # MySQL service for data storage
+        
+        # Log MySQL initialization status
+        if self.mysql_db:
+            logger.info("✅ WebSocket Service: MySQL database service connected")
+        else:
+            logger.warning("⚠️ WebSocket Service: MySQL database service NOT available")
         
         self.ws = None
         self.running = False
@@ -302,6 +309,34 @@ class WebSocketPriceService:
                     callback(token, symbol, ltp)
                 except Exception as e:
                     logger.error(f"Callback error: {e}")
+            
+            # Store in MySQL database (non-blocking)
+            if self.mysql_db and symbol:
+                try:
+                    # Extract additional data from message
+                    volume = message.get('volume') or message.get('v') or 0
+                    oi = message.get('oi') or message.get('open_interest') or 0
+                    
+                    result = self.mysql_db.store_market_price({
+                        'timestamp': datetime.now(),
+                        'symbol': symbol.split('_')[0] if '_' in symbol else symbol,
+                        'instrument_type': self._get_instrument_type(token),
+                        'token': token,
+                        'trading_symbol': symbol,
+                        'ltp': ltp,
+                        'volume': volume,
+                        'oi': oi,
+                        'exchange': 'NFO' if self._get_instrument_type(token) != 'SPOT' else 'NSE'
+                    })
+                    
+                    # Log first successful insertion
+                    if not hasattr(self, '_mysql_logged'):
+                        logger.info(f"✅ First MySQL price stored: {symbol} = ₹{ltp}")
+                        self._mysql_logged = True
+                        
+                except Exception as e:
+                    # Log MySQL errors at warning level to help debug
+                    logger.warning(f"⚠️ MySQL store failed for {symbol}: {e}")
                     
             # Auto-update ATM if futures price changed
             if token in self.futures_tokens.values():
