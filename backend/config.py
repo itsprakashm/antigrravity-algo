@@ -19,14 +19,15 @@ class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'super-secret-production-key')
     ENV = os.getenv('FLASK_ENV', 'production')
     
-    # Telegram Notifications
-    TELEGRAM_BOT_TOKEN = "8138489350:AAFbDl7VPsTAUSq0d4bqri2sfmpl6Zna7WA"
-    TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '-5072154911')
+    # Telegram Notifications (SECURITY: Use environment variables)
+    TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
+    TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
     
-    # Trading Config
-    MAX_TRADES_PER_DAY = 3
-    MAX_LOSS_PER_DAY = 5000 # INR
-    RISK_PER_TRADE = 4000 # INR
+    # Trading Config (Risk Management - Configurable via .env)
+    MAX_TRADES_PER_DAY = int(os.getenv('MAX_TRADES_PER_DAY', '3'))
+    MAX_LOSS_PER_DAY = float(os.getenv('MAX_LOSS_PER_DAY', '5000'))  # INR
+    RISK_PER_TRADE = float(os.getenv('RISK_PER_TRADE', '4000'))  # INR
+    MIN_CONFIDENCE_THRESHOLD = int(os.getenv('MIN_CONFIDENCE_THRESHOLD', '50'))  # 0-100
     
     # Instruments
     INSTRUMENTS = {

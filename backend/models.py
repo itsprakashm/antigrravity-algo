@@ -14,6 +14,8 @@ class TradeInfo(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     date = db.Column(db.Date, nullable=False, default=lambda: datetime.now().date())
     timestamp = db.Column(db.DateTime, default=datetime.now)
+    entry_time = db.Column(db.DateTime)
+    exit_time = db.Column(db.DateTime)
     
     symbol = db.Column(db.String(20), nullable=False) # NIFTY, BANKNIFTY
     instrument_token = db.Column(db.String(20)) # Option token

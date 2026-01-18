@@ -215,10 +215,47 @@ class LiveTradingEngine:
                 reasons['vix_penalty'] = f"-30pts: {vix_reason}"
         
         # === STEP 5: Execution Gating (Numeric Threshold) ===
-        if confidence < 50:
+        if confidence < Config.MIN_CONFIDENCE_THRESHOLD:
             # Below threshold but STILL LOGGED (not silent)
-            logger.info(f"⛔ SIGNAL SKIPPED: {action} {symbol} | Confidence {confidence}/100 below threshold (50)")
+            logger.info(f"⛔ SIGNAL SKIPPED: {action} {symbol} | Confidence {confidence}/100 below threshold ({Config.MIN_CONFIDENCE_THRESHOLD})")
             logger.info(f"   Reasons: {reasons}")
+            return
+        
+        # === STEP 5.5: MAX_TRADES_PER_DAY Check ===
+        today_trades_count = TradeInfo.query.filter(
+            TradeInfo.date == now.date(),
+            TradeInfo.is_paper == self.execution.is_paper
+        ).count()
+        
+        if today_trades_count >= Config.MAX_TRADES_PER_DAY:
+            logger.critical(f"🛑 MAX_TRADES_PER_DAY limit reached: {today_trades_count}/{Config.MAX_TRADES_PER_DAY}")
+            send_telegram_message(f"🛑 Max Trades Limit Hit: {today_trades_count}/{Config.MAX_TRADES_PER_DAY} for today")
+            return
+        
+        # === STEP 5.6: MAX_LOSS_PER_DAY Check ===
+        today_pnl = sum([
+            (t.pnl or 0) for t in TradeInfo.query.filter(
+                TradeInfo.date == now.date(),
+                TradeInfo.status == 'CLOSED',
+                TradeInfo.is_paper == self.execution.is_paper
+            ).all()
+        ])
+        
+        if today_pnl < -Config.MAX_LOSS_PER_DAY:
+            logger.critical(f"🛑 MAX_LOSS_PER_DAY limit hit: ₹{today_pnl:.2f} < -₹{Config.MAX_LOSS_PER_DAY}")
+            send_telegram_message(f"🛑 Daily Loss Limit Hit\nLoss: ₹{today_pnl:.2f}\nLimit: ₹{Config.MAX_LOSS_PER_DAY}\n⚠️ Trading halted for today")
+            return
+        
+        # === STEP 5.7: Duplicate Trade Prevention ===
+        existing_open_trade = TradeInfo.query.filter(
+            TradeInfo.symbol == symbol,
+            TradeInfo.status == 'OPEN',
+            TradeInfo.date == now.date(),
+            TradeInfo.is_paper == self.execution.is_paper
+        ).first()
+        
+        if existing_open_trade:
+            logger.warning(f"⚠️ Trade already OPEN for {symbol}: ID {existing_open_trade.id}, {existing_open_trade.trading_symbol}")
             return
             
         # === STEP 6: Instrument Selection ===

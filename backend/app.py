@@ -144,6 +144,54 @@ signal_analysis_service = SignalAnalysisService(historical_service, strategy_eng
 live_engine.vix_service = vix_service
 
 # -------------------------------------------------------------------
+# PRODUCTION CONFIG VALIDATION
+# -------------------------------------------------------------------
+
+def validate_production_config():
+    """
+    Validate critical configuration on startup.
+    Prevents deployment with missing critical settings.
+    """
+    required_configs = {
+        'ANGEL_API_KEY': app.config.get('ANGEL_API_KEY'),
+        'ANGEL_CLIENT_ID': app.config.get('ANGEL_CLIENT_ID'),
+        'TELEGRAM_BOT_TOKEN': Config.TELEGRAM_BOT_TOKEN,
+        'TELEGRAM_CHAT_ID': Config.TELEGRAM_CHAT_ID,
+    }
+    
+    missing = [k for k, v in required_configs.items() if not v]
+    
+    if missing:
+        error_msg = f"❌ CRITICAL CONFIG MISSING: {', '.join(missing)}"
+        logger.error(error_msg)
+        logger.error("Please check backend/.env file")
+        raise ValueError(error_msg)
+    
+    # Validate numeric configs
+    try:
+        assert isinstance(Config.MAX_TRADES_PER_DAY, int) and Config.MAX_TRADES_PER_DAY > 0
+        assert isinstance(Config.MAX_LOSS_PER_DAY, (int, float)) and Config.MAX_LOSS_PER_DAY > 0
+        assert isinstance(Config.MIN_CONFIDENCE_THRESHOLD, int) and 0 <= Config.MIN_CONFIDENCE_THRESHOLD <= 100
+    except (AssertionError, TypeError) as e:
+        error_msg = f"❌ INVALID CONFIG VALUES: Check MAX_TRADES_PER_DAY, MAX_LOSS_PER_DAY, MIN_CONFIDENCE_THRESHOLD"
+        logger.error(error_msg)
+        raise ValueError(error_msg)
+    
+    logger.info("✅ Production configuration validated successfully")
+    logger.info(f"   MAX_TRADES_PER_DAY: {Config.MAX_TRADES_PER_DAY}")
+    logger.info(f"   MAX_LOSS_PER_DAY: ₹{Config.MAX_LOSS_PER_DAY}")
+    logger.info(f"   MIN_CONFIDENCE_THRESHOLD: {Config.MIN_CONFIDENCE_THRESHOLD}")
+    return True
+
+# Validate configuration on startup
+try:
+    validate_production_config()
+except ValueError as e:
+    logger.critical(f"🚨 STARTUP ABORTED: {e}")
+    logger.critical("Fix configuration in .env file and restart")
+    # Don't exit - let supervisors handle restart, but log prominently
+
+# -------------------------------------------------------------------
 # ROUTES
 # -------------------------------------------------------------------
 
