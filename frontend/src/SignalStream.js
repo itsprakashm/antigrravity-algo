@@ -120,22 +120,34 @@ const SignalStream = ({ signal, symbol }) => {
 
                 {signal.conditions && (
                     <div className="grid grid-cols-2 gap-2 mt-2">
-                        {Object.entries(signal.conditions).map(([key, val]) => (
-                            <div key={key} className={`
+                        {Object.entries(signal.conditions).map(([key, val]) => {
+                            // Special handling for VIX and PCR which have multiple fields
+                            let displayText = '';
+                            if (key === 'vix' && val.value) {
+                                displayText = `${val.value}${val.regime ? ` (${val.regime})` : ''}`;
+                            } else if (key === 'pcr' && val.value) {
+                                displayText = `${val.value}${val.bias ? ` - ${val.bias}` : ''}`;
+                            } else {
+                                displayText = val.details || val.value || '-';
+                            }
+
+                            return (
+                                <div key={key} className={`
                                 px-2 py-1.5 rounded border text-[10px] font-bold uppercase flex flex-col justify-between
                                 ${val.status === 'PASS' ? 'bg-slate-800 border-slate-700 text-slate-400' :
-                                    val.status === 'WARNING' ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-500' :
-                                        'bg-slate-800 border-slate-700 text-slate-500'}
+                                        val.status === 'WARNING' ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-500' :
+                                            'bg-slate-800 border-slate-700 text-slate-500'}
                             `}>
-                                <div className="flex justify-between items-center w-full">
-                                    <span className="text-[9px] text-slate-500 mb-0.5">{key.replace('_', ' ')}</span>
-                                    {val.status === 'WARNING' && <AlertTriangle size={8} />}
+                                    <div className="flex justify-between items-center w-full">
+                                        <span className="text-[9px] text-slate-500 mb-0.5">{key.replace('_', ' ')}</span>
+                                        {val.status === 'WARNING' && <AlertTriangle size={8} />}
+                                    </div>
+                                    <span className="font-mono text-white truncate" title={displayText}>
+                                        {displayText}
+                                    </span>
                                 </div>
-                                <span className="font-mono text-white truncate" title={val.details || val.value}>
-                                    {val.details || val.value || '-'}
-                                </span>
-                            </div>
-                        ))}
+                            )
+                        })}
                     </div>
                 )}
             </div>
