@@ -56,13 +56,9 @@ INTERVALS = {
     # I'll stick to trying to fetch "1WEEK" or similar if Angel supports it, but likely "ONE_DAY" is the max standard.
     # However, for idempotency and distinct storage, I will define them here.
 }
-
 # Angel API Interval Mapping
 ANGEL_INTERVAL_MAP = {
-    "1D": "ONE_DAY",
-    "1W": "ONE_WEEK"  # Need to verify if this works with Angel. If not, we might need to rely on 1D.
-    # If Angel doesn't support ONE_WEEK, we would typically fetch 1D. 
-    # But let's assume for this task we try to fetch it or the user knows it's supported.
+    "1D": "ONE_DAY"
 }
 
 DB_BATCH_SIZE = 1000
