@@ -114,7 +114,6 @@ class PCRService:
             # We need to match "NIFTY" to "NIFTY...FUT" and "BANKNIFTY" to "BANKNIFTY...FUT"
             
             target_prefix = symbol.upper()
-            found_item = None
             
             # Regex logic without regex lib overhead:
             # Look for item where tradingSymbol STARTS with target_prefix
@@ -132,17 +131,27 @@ class PCRService:
                         candidates.append(item)
 
             if not candidates:
+                 logger.warning(f"No PCR candidates found for symbol {symbol}")
                  return {"status": "ERROR", "error": f"No PCR data found for symbol {symbol}"}
 
-            # If multiple candidates exist (multiple expiries), pick the first one.
-            # Angel One API usually returns active contracts.
-            
+            # 3. Select Best Candidate
+            # Default to first found
             found_item = candidates[0]
+            
+            # IMPROVEMENT: Search for a candidate with non-zero PCR.
+            # Often far-month expiries have 0 volume/PCR.
+            valid_candidates = [c for c in candidates if float(c.get('pcr', 0)) > 0]
+            
+            if valid_candidates:
+                found_item = valid_candidates[0]
+                logger.info(f"Selected valid PCR candidate for {symbol}: {found_item.get('tradingSymbol')} (PCR: {found_item.get('pcr')})")
+            else:
+                logger.warning(f"All PCR candidates for {symbol} have 0.0 value. Using default: {found_item.get('tradingSymbol')}")
             
             pcr_val = float(found_item.get('pcr', 0))
             tsym = found_item.get('tradingSymbol')
             
-            # 3. Determine Bias
+            # 4. Determine Bias
             bias = "NEUTRAL"
             if pcr_val > 1.05:
                 bias = "BULLISH"

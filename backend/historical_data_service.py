@@ -81,7 +81,7 @@ class HistoricalDataService:
             def _fetch():
                 return self.auth.get_instance().getCandleData(params)
             
-            response = self.api.call(_fetch, use_cache=use_cache, max_retries=3)
+            response = self.api.call(_fetch, use_cache=use_cache, max_retries=5)
             
             if response and response.get('data'):
                 df = pd.DataFrame(

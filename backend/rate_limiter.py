@@ -265,20 +265,29 @@ class CachedRateLimitedAPI:
                 
             except Exception as e:
                 error_msg = str(e).lower()
+                retryable_errors = [
+                    'rate', 'access denied', 'timeout', 'timed out', 
+                    'connection', 'network', '503', '502', '504',
+                    'internal server error'
+                ]
                 
-                # Check if it's a rate limit error
-                if 'rate' in error_msg or 'access denied' in error_msg:
-                    self.rate_limiter.report_rate_limit_error()
+                is_retryable = any(err in error_msg for err in retryable_errors)
+                
+                if is_retryable:
+                    if 'rate' in error_msg or 'access denied' in error_msg:
+                        self.rate_limiter.report_rate_limit_error()
                     
                     if attempt < max_retries - 1:
-                        logger.warning(f"🔄 Retry {attempt + 1}/{max_retries} after rate limit")
+                        sleep_time = min(2 * (attempt + 1), 10)
+                        logger.warning(f"🔄 Retry {attempt + 1}/{max_retries} due to error: {e}. Sleeping {sleep_time}s")
+                        time.sleep(sleep_time)
                         continue
                     else:
-                        logger.error(f"❌ Max retries reached for {func.__name__}")
+                        logger.error(f"❌ Max retries reached for {func.__name__} after error: {e}")
                         return None
                 else:
-                    # Different error - don't retry
-                    logger.error(f"❌ API call failed: {e}")
+                    # Non-retryable error (e.g. 400 Bad Request)
+                    logger.error(f"❌ API call failed (Non-Retryable): {e}")
                     return None
         
         return None

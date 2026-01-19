@@ -253,6 +253,8 @@ class LiveTradingEngine:
         if confidence < Config.MIN_CONFIDENCE_THRESHOLD:
             # Below threshold but STILL LOGGED (not silent)
             logger.info(f"⛔ SIGNAL SKIPPED: {action} {symbol} | Confidence {confidence}/100 below threshold ({Config.MIN_CONFIDENCE_THRESHOLD})")
+            if score > confidence:
+                logger.info(f"   (Original Score: {score} -> Reduced by penalties)")
             logger.info(f"   Reasons: {reasons}")
             return
         
