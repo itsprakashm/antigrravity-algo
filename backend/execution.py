@@ -19,9 +19,10 @@ class ExecutionManager:
     
     Strictly NO Notification logic here.
     """
-    def __init__(self, angel_auth):
+    def __init__(self, angel_auth, risk_manager=None):
         self.angel_auth = angel_auth 
-        self.is_paper = True 
+        self.is_paper = True
+        self.risk_manager = risk_manager  # For transaction cost calculation 
 
     def set_mode(self, mode):
         self.is_paper = (mode == 'PAPER')
@@ -33,8 +34,13 @@ class ExecutionManager:
         Returns: (order_id, fill_price, status)
         """
         if self.is_paper:
+            # Add realistic slippage for paper trades (0.1-0.3%)
+            import random
+            slippage_pct = random.uniform(0.001, 0.003)  # 0.1-0.3%
+            # Slippage works against us: higher price when buying, lower when selling
+            slipped_price = price * (1 + slippage_pct) if side == 'BUY' else price * (1 - slippage_pct)
             order_id = f"PAPER_{str(uuid.uuid4())[:8]}"
-            return order_id, price if price > 0 else 0, 'COMPLETE'
+            return order_id, slipped_price, 'COMPLETE'
 
         try:
             smart_api = self.angel_auth.get_instance()
@@ -88,7 +94,41 @@ class ExecutionManager:
                 return None, 0, 'FAILED'
         except Exception as e:
             logger.error(f"Raw Order Exception: {e}")
-            return None, 0, 'ERROR'
+            return None, 0, 'API_ERROR'
+    def check_order_status(self, order_id):
+        """
+        Check status of a specific order.
+        Returns: status (str) or None
+        """
+        if self.is_paper:
+            # Check actual trade status from DB for paper trades
+            from models import TradeInfo
+            trade = TradeInfo.query.filter_by(order_id=order_id).first()
+            return trade.status.upper() if trade else 'COMPLETE'
+
+        try:
+            smart_api = self.angel_auth.get_instance()
+            if not smart_api: return None
+            
+            # Using order book is inefficient but standard API doesn't have single order lookup usually?
+            # Actually most APIs do. Angel One: individualOrderDetails? 
+            # SmartConnect.individualOrderDetails(orderid) exists.
+            
+            resp = smart_api.individualOrderDetails(order_id)
+            if resp and resp.get('status') and resp.get('data'):
+                 return resp['data'].get('orderstatus') # e.g. 'complete', 'rejected', 'open'
+                 
+            # Fallback to Order Book scan
+            book = smart_api.orderBook()
+            if book and 'data' in book:
+                my_order = next((o for o in book['data'] if o.get('orderid') == order_id), None)
+                if my_order:
+                    return my_order.get('status') # 'complete', 'rejected'
+            
+            return None
+        except Exception as e:
+            logger.error(f"Order Status Check Error: {e}")
+            return None
 
     def place_order(self, symbol, token, side, quantity, price=0, product='INTRADAY'):
         """
@@ -106,6 +146,7 @@ class ExecutionManager:
                 new_trade = TradeInfo(
                     symbol=base_symbol,
                     instrument_token=token,
+                    order_id=order_id,
                     trading_symbol=symbol,
                     side=side,
                     quantity=quantity,
@@ -152,9 +193,20 @@ class ExecutionManager:
                 trade.status = 'CLOSED'
                 trade.exit_time = datetime.now()
                 
-                # PnL Calculation
+                # PnL Calculation with Transaction Costs
                 if trade.entry_price and trade.exit_price:
-                    trade.pnl = (trade.exit_price - trade.entry_price) * trade.quantity
+                    raw_pnl = (trade.exit_price - trade.entry_price) * trade.quantity
+                    
+                    # Apply transaction costs if risk_manager available
+                    if self.risk_manager:
+                        costs = self.risk_manager.calculate_transaction_costs(
+                            trade.entry_price, trade.exit_price, trade.quantity
+                        )
+                        trade.pnl = raw_pnl - costs
+                        logger.info(f"💰 PnL: Raw=₹{raw_pnl:.2f}, Costs=₹{costs:.2f}, Net=₹{trade.pnl:.2f}")
+                    else:
+                        trade.pnl = raw_pnl
+                        logger.warning("⚠️ Transaction costs not applied (risk_manager not set)")
                 
                 db.session.commit()
                 logger.info(f"✅ Trade Closed in DB: ID {trade.id} | PnL: {trade.pnl}")

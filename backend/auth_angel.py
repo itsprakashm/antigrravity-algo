@@ -29,7 +29,8 @@ class AngelAuth:
             if not all([self.api_key, self.client_id, self.pin, self.totp_key]):
                 return False, "Credentials missing in Config/Env"
 
-            self.initialize()
+            # Force fresh instance for new login to avoid stale state
+            self.smart_api = SmartConnect(api_key=self.api_key)
             
             # Try to load existing valid token
             if self._load_token():
@@ -60,6 +61,16 @@ class AngelAuth:
             if data['status']:
                 self.auth_data = data['data']
                 self._save_token()
+                
+                # CRITICAL FIX: Explicitly set tokens on the instance
+                # Some SDK versions do not auto-set this on generateSession
+                try:
+                    self.smart_api.setAccessToken(self.auth_data['jwtToken'])
+                    self.smart_api.setFeedToken(self.auth_data['feedToken'])
+                    logger.info("✅ Tokens explicitly set on SmartApi instance")
+                except Exception as e:
+                    logger.error(f"Failed to set tokens on instance: {e}")
+
                 logger.info("Angel One Login Successful")
                 return True, "Login Successful"
             else:
@@ -71,35 +82,49 @@ class AngelAuth:
             return False, f"System Error: {str(e)}"
             
     def _save_token(self):
+        """Save auth tokens to file with date for daily validation"""
         try:
             abs_path = os.path.join(os.getcwd(), self.token_file)
+            # Add timestamp and date for daily token validation
+            self.auth_data['timestamp'] = datetime.now().isoformat()
+            self.auth_data['saved_date'] = datetime.now().strftime('%Y-%m-%d')
+            
             with open(abs_path, 'w') as f:
-                # Add timestamp to manage expiry (approx 24h usually, but safe to refresh daily)
-                self.auth_data['timestamp'] = datetime.now().isoformat()
-                json.dump(self.auth_data, f)
+                json.dump(self.auth_data, f, indent=2)
+            
+            logger.info(f"✅ Session tokens saved (Date: {self.auth_data['saved_date']})")
         except Exception as e:
             logger.error(f"Error saving token: {e}")
 
     def _load_token(self):
+        """Load and validate cached token - only reuse if same day and still valid"""
         try:
             abs_path = os.path.join(os.getcwd(), self.token_file)
             if not os.path.exists(abs_path):
+                logger.info("No cached session found")
                 return False
                 
             with open(abs_path, 'r') as f:
                 data = json.load(f)
-                
+            
             # Check if token is from today
-            saved_date = datetime.fromisoformat(data['timestamp']).date()
-            if saved_date != date.today():
-                logger.info("Token expired (old date)")
+            saved_date = data.get('saved_date')
+            today = datetime.now().strftime('%Y-%m-%d')
+            
+            if saved_date != today:
+                logger.info(f"📅 Cached session from {saved_date}, today is {today}")
+                logger.info("🔄 Date changed - will perform fresh login")
                 return False
-                
+            
+            # Token is from today, load it
             self.auth_data = data
+            logger.info(f"✅ Loaded cached session from {saved_date} (same day - reusing)")
             return True
+            
         except Exception as e:
-            logger.error(f"Error loading token: {e}")
+            logger.warning(f"Failed to load cached token: {e}")
             return False
+
 
     def get_instance(self):
         if not self.smart_api:
@@ -108,16 +133,17 @@ class AngelAuth:
         
     def get_option_greeks(self, symbol, expiry):
         """
-        Fetch Option Greeks.
-        Since SmartAPI doesn't have a direct Greeks method in python SDK (usually),
-        we check if we can simulate it or if you have a specific endpoint.
-        IF NOT SUPPORTED: Return Dummy or Use underlying implementation if custom.
-        
-        NOTE: Standard SmartAPI Python SDK does NOT have getOptionGreek.
-        We will return a dummy payload or try a request if you have the endpoint.
-        For this implementation, assuming you want to handle it safely:
+        Fetch Option Greeks (Safe Stub).
+        Standard SmartAPI Python SDK does NOT have getOptionGreek.
+        If you have a custom wrapper, replace this. 
+        For now, returns None to indicate unavailable, allowing services to fallback.
         """
-        # TODO: Replace with real API call if available. 
-        # Currently standard SmartConnect does not expose this directly without extension.
-        # We will return empty to handle the error gracefully or mock it.
-        return {'status': False, 'message': 'Greeks not supported in this SDK version', 'data': []}
+        if hasattr(self.smart_api, 'getOptionGreek'):
+             try:
+                 return self.smart_api.getOptionGreek(symbol, expiry)
+             except Exception as e:
+                 logger.error(f"Greeks API Call Failed: {e}")
+                 return None
+        
+        # Not supported
+        return None

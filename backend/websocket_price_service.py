@@ -257,8 +257,13 @@ class WebSocketPriceService:
             
     def _on_data(self, wsapp, message):
         """WebSocket data handler"""
-        # LOG RESPONSE
+        # LOG RESPONSE to TRACE LOGGER
         ws_trace_logger.debug(f"📥 RES: {message}")
+        
+        # LOG RESPONSE to CONSOLE (User Request: "log websocket response")
+        # Log only ticks/quotes to avoid flooding heartbeat logs
+        if 'token' in message or 'ltp' in message:
+             logger.info(f"📥 WS DATA: {message}")
         
         try:
             if not message:

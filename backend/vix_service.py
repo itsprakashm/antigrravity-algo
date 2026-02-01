@@ -50,10 +50,14 @@ class VIXService:
         self.cache_ttl = 300  # 5 minutes (VIX doesn't change rapidly)
         
         # Subscribe to VIX via WebSocket if available
+        # NOTE: Do NOT auto-subscribe here. Wait for WebSocket connection.
+        # subscription will be handled by app.py or ws_price_service after login
+        pass
+    
+    def subscribe_to_vix(self):
+        """Subscribe to India VIX via WebSocket - Call after login"""
         if self.ws_price_service:
             self._subscribe_to_vix()
-    
-    def _subscribe_to_vix(self):
         """Subscribe to India VIX via WebSocket"""
         try:
             # India VIX is on NSE CM (Exchange Type 1)

@@ -8,33 +8,51 @@ Wraps the core StrategyEngine to explain WHY a signal was generated or why it is
 
 import logging
 from datetime import datetime, timedelta
+import time
 from typing import Dict
 
 logger = logging.getLogger(__name__)
 
 class SignalAnalysisService:
-    def __init__(self, historical_service, strategy_engine, ws_price_service, pcr_service, vix_service):
+    def __init__(self, historical_service, strategy_engine, ws_price_service, pcr_service, vix_service, instrument_config=None, candle_service=None):
         self.historical_service = historical_service
         self.strategy = strategy_engine
         self.ws_price_service = ws_price_service
         self.pcr_service = pcr_service
         self.vix_service = vix_service
+        self.instrument_config = instrument_config or {}
+        self.candle_service = candle_service
     
     def get_signal_analysis(self, symbol: str, fut_token: str) -> Dict:
         """
         Get complete signal analysis showing all conditions.
         Returns numeric confidence (0-100) matching strategy engine.
+        Using Hybrid Candle Service for zero-lag data.
         """
         try:
             # 1. Get Live Price
             current_price = self.ws_price_service.get_price(fut_token, max_age_seconds=60) or 0
             
-            # 2. Fetch History
-            end_date = datetime.now()
-            start_date = end_date - timedelta(days=5) # Increased to 5 to handle weekends
+            # 2. Fetch Hybrid Data (History + Live Ticks)
+            df_5m = None
+            df_15m = None
             
-            df_5m = self.historical_service.get_candles(fut_token, "NFO", "FIVE_MINUTE", start_date, end_date, use_cache=False)
-            df_15m = self.historical_service.get_candles(fut_token, "NFO", "FIFTEEN_MINUTE", start_date - timedelta(days=3), end_date, use_cache=False)
+            if self.candle_service:
+                df_5m = self.candle_service.get_candles(symbol, "FIVE_MINUTE")
+                df_15m = self.candle_service.get_candles(symbol, "FIFTEEN_MINUTE")
+            
+            # Fallback for initialization or if CandleService not ready
+            if (df_5m is None or df_5m.empty) or (df_15m is None or df_15m.empty):
+                # Try simple historical fetch if Hybrid is empty (Should generally be handled by CandleService init)
+                logger.warning(f"⚠️ Candle Service data empty for {symbol}. Attempting direct fetch.")
+                end_date = datetime.now()
+                start_date = end_date - timedelta(days=5)
+                
+                if df_5m is None or df_5m.empty:
+                    df_5m = self.historical_service.get_candles(fut_token, "NFO", "FIVE_MINUTE", start_date, end_date)
+                    
+                if df_15m is None or df_15m.empty:
+                    df_15m = self.historical_service.get_candles(fut_token, "NFO", "FIFTEEN_MINUTE", start_date, end_date)
             
             # 3. External Data (PCR/VIX)
             pcr_data = self.pcr_service.get_pcr(symbol)

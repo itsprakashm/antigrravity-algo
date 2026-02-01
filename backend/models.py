@@ -19,6 +19,7 @@ class TradeInfo(db.Model):
     
     symbol = db.Column(db.String(20), nullable=False) # NIFTY, BANKNIFTY
     instrument_token = db.Column(db.String(20)) # Option token
+    order_id = db.Column(db.String(50)) # Broker Order ID
     trading_symbol = db.Column(db.String(50)) # NIFTY02JAN25000CE
     
     side = db.Column(db.String(4), nullable=False) # BUY / SELL (actual order action - always BUY for options)
@@ -42,6 +43,11 @@ class TradeInfo(db.Model):
     exit_reason = db.Column(db.String(200)) # SL_HIT, TARGET_HIT, TRAILING_SL_HIT, TIME_EXIT
     
     is_paper = db.Column(db.Boolean, default=True)
+    
+    # Performance optimization: composite index for frequently queried columns
+    __table_args__ = (
+        db.Index('idx_active_trades', 'symbol', 'date', 'status', 'is_paper'),
+    )
 
 class DailyStats(db.Model):
     __tablename__ = 'daily_stats'

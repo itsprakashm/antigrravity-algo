@@ -14,6 +14,7 @@ import logging
 import requests
 from datetime import datetime
 from typing import Dict, Optional, Tuple, List
+from rate_limiter import get_market_data_api
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,9 @@ class PCRService:
     def __init__(self, angel_auth, greeks_service=None):
         self.angel_auth = angel_auth
         self.greeks_service = greeks_service  # Kept for compatibility if needed
+        
+        # Rate Limited API
+        self.api_wrapper = get_market_data_api()
         
         # Official Angel One PCR Endpoint
         self.PCR_API_URL = "https://apiconnect.angelone.in/rest/secure/angelbroking/marketData/v1/putCallRatio"
@@ -30,7 +34,7 @@ class PCRService:
             'data': None,
             'timestamp': None
         }
-        self.CACHE_DURATION = 60  # seconds
+        self.CACHE_DURATION = 300  # Increased to 5 minutes to reduce API hitting
 
     def _fetch_all_pcr_data(self) -> Optional[List[Dict]]:
         """
@@ -48,40 +52,50 @@ class PCRService:
             if not hasattr(smart_api, 'access_token'):
                 logger.error("Angel One not authenticated for PCR fetch")
                 return None
-
-            headers = {
-                "Authorization": f"Bearer {smart_api.access_token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "X-UserType": "USER",
-                "X-SourceID": "WEB",
-                "X-ClientLocalIP": "127.0.0.1",
-                "X-ClientPublicIP": "127.0.0.1",
-                "X-MACAddress": "00:00:00:00:00:00",
-                "X-PrivateKey": self.angel_auth.api_key
-            }
-
-            # GET request (No body)
-            response = requests.get(self.PCR_API_URL, headers=headers, timeout=10)
-
-            if response.status_code != 200:
-                logger.error(f"PCR API HTTP Error {response.status_code}: {response.text}")
-                return None
-
-            data = response.json()
             
-            if not data.get('status'):
-                logger.error(f"PCR API returned false status: {data.get('message')}")
-                return None
+            # Define the actual API call logic
+            def _execute_api_call():
+                headers = {
+                    "Authorization": f"Bearer {smart_api.access_token}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "X-UserType": "USER",
+                    "X-SourceID": "WEB",
+                    "X-ClientLocalIP": "127.0.0.1",
+                    "X-ClientPublicIP": "127.0.0.1",
+                    "X-MACAddress": "00:00:00:00:00:00",
+                    "X-PrivateKey": self.angel_auth.api_key
+                }
+
+                # GET request (No body)
+                # We use raw requests but wrapped in rate limiter
+                response = requests.get(self.PCR_API_URL, headers=headers, timeout=10)
+
+                if response.status_code != 200:
+                    if response.status_code in [403, 429]:
+                        raise Exception(f"Rate limit exceeded (HTTP {response.status_code})")
+                    else:
+                        raise Exception(f"PCR API HTTP Error {response.status_code}: {response.text}")
+
+                data = response.json()
                 
-            pcr_list = data.get('data', [])
+                if not data.get('status'):
+                    logger.error(f"PCR API returned false status: {data.get('message')}")
+                    return None
+                    
+                return data.get('data', [])
+
+            # Execute with Rate Limiter
+            # use_cache=False because we handle our own caching above
+            pcr_list = self.api_wrapper.call(_execute_api_call, use_cache=False)
             
-            # Update Cache
-            self.global_pcr_cache = {
-                'data': pcr_list,
-                'timestamp': datetime.now()
-            }
-            logger.info(f"Refreshed PCR cache with {len(pcr_list)} instruments")
+            if pcr_list:
+                # Update Cache
+                self.global_pcr_cache = {
+                    'data': pcr_list,
+                    'timestamp': datetime.now()
+                }
+                logger.info(f"Refreshed PCR cache with {len(pcr_list)} instruments")
             
             return pcr_list
 
@@ -116,28 +130,28 @@ class PCRService:
             target_prefix = symbol.upper()
             found_item = None
             
-            # Regex logic without regex lib overhead:
-            # Look for item where tradingSymbol STARTS with target_prefix
-            # AND the character immediately following prefix is a digit (Start of date).
-            # This distinguishes NIFTY from NIFTYIT.
+            logger.info(f"🔍 Searching PCR for {target_prefix} in {len(pcr_list)} items")
             
             candidates = []
             
             for item in pcr_list:
                 tsym = item.get('tradingSymbol', '')
                 
+                # Loose matching: Starts with SYMBOL, contains digit, ends with FUT
+                # Example: NIFTY29JAN26FUT starts with NIFTY
                 if tsym.startswith(target_prefix):
-                    remainder = tsym[len(target_prefix):]
+                    remainder = tsym[len(target_prefix):] # e.g. 29JAN26FUT
                     if len(remainder) > 0 and remainder[0].isdigit() and tsym.endswith('FUT'):
                         candidates.append(item)
 
             if not candidates:
+                 logger.warning(f"❌ No PCR candidates found for {target_prefix}. Sample items: {[x.get('tradingSymbol') for x in pcr_list[:5]]}")
                  return {"status": "ERROR", "error": f"No PCR data found for symbol {symbol}"}
-
-            # If multiple candidates exist (multiple expiries), pick the first one.
-            # Angel One API usually returns active contracts.
             
+            # Sort candidates by symbol to pick nearest expiry usually?
+            # Or assume random order.
             found_item = candidates[0]
+            logger.info(f"✅ Found PCR Candidate: {found_item.get('tradingSymbol')} = {found_item.get('pcr')}")
             
             pcr_val = float(found_item.get('pcr', 0))
             tsym = found_item.get('tradingSymbol')

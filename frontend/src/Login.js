@@ -6,28 +6,9 @@ import { useNavigate } from 'react-router-dom';
 
 const API_URL = 'http://localhost:5000';
 
-function Login() {
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(null);
-    const navigate = useNavigate();
-
-    const handleLogin = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await axios.post(`${API_URL}/login`);
-            if (res.data.success) {
-                // Force reload to refresh App state (profile, socket)
-                window.location.href = '/';
-            } else {
-                setError(res.data.message || "Login Failed");
-            }
-        } catch (err) {
-            setError(err.response?.data?.message || "Connection Error");
-        }
-        setLoading(false);
-    };
+function Login({ onLogin, isLoggingIn, error }) {
+    // Removed internal state for loading and error, and the handleLogin function
+    // as these are now managed by the parent component and passed via props.
 
     return (
         <div className="min-h-[80vh] flex items-center justify-center">
@@ -47,18 +28,15 @@ function Login() {
                 )}
 
                 <button
-                    onClick={handleLogin}
-                    disabled={loading}
-                    className="w-full py-3.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-blue-500/20 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center"
+                    onClick={onLogin}
+                    disabled={isLoggingIn}
+                    className="w-full bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white font-bold py-3 px-6 rounded-xl transition-all transform hover:scale-[1.02] shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                    {loading ? (
-                        <span className="flex items-center">
-                            <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                            Authenticating...
-                        </span>
+                    {isLoggingIn ? (
+                        <>
+                            <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
+                            Logging in...
+                        </>
                     ) : (
                         <span className="flex items-center">
                             <LogIn className="mr-2" size={20} /> Login with Angel One

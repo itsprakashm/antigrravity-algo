@@ -182,8 +182,8 @@ class MarketAnalysisService:
             delta = None
             if self.greeks_service:
                 try:
-                    expiry_str = expiry_date.strftime("%d%b%Y").upper()
-                    greeks_resp = self.greeks_service.angel_auth.get_instance().getOptionGreek(symbol, expiry_str)
+                    # Use the wrapper method in AngelAuth, not raw instance method
+                    greeks_resp = self.greeks_service.angel_auth.get_option_greeks(symbol, expiry_date.strftime("%d%b%Y").upper())
                     
                     if greeks_resp and greeks_resp.get('status'):
                         for g in greeks_resp.get('data', []):
@@ -191,7 +191,7 @@ class MarketAnalysisService:
                                 delta = abs(float(g.get('delta', 0)))
                                 break
                 except Exception as e:
-                    logger.warning(f"Could not fetch Greeks: {e}")
+                    logger.warning(f"Could not fetch Greeks (Delta): {e}")
             
             # Calculate target and SL
             # Conservative: 2R (Risk-Reward)
@@ -234,8 +234,15 @@ class MarketAnalysisService:
             )
             
             if df is None or len(df) < 2:
-                # Fallback: Use current price ± 1-2%
-                logger.warning(f"Using fallback pivot calculation for {symbol}")
+                # Fallback: Try Spot Data
+                spot_token = self._get_spot_token(symbol)
+                if spot_token:
+                    logger.warning(f"Using SPOT data for Pivot calculation fallback: {symbol}")
+                    df = self.historical_service.get_candles(spot_token, "NSE", "ONE_DAY", start_date, end_date)
+
+            if df is None or len(df) < 2:
+                # Still failed? Use arithmetic fallback
+                logger.warning(f"Using numeric fallback pivot calculation for {symbol}")
                 return self._fallback_pivot_points(current_price)
             
             # Get yesterday's data (second last row)
@@ -244,8 +251,6 @@ class MarketAnalysisService:
             high = float(yesterday['high'])
             low = float(yesterday['low'])
             close = float(yesterday['close'])
-            
-            # Standard Pivot Points
             pp = (high + low + close) / 3
             r1 = (2 * pp) - low
             s1 = (2 * pp) - high
@@ -305,6 +310,13 @@ class MarketAnalysisService:
                 end_date
             )
             
+            if df is None or len(df) < 20:
+                # Fallback: Try Spot Data
+                spot_token = self._get_spot_token(symbol)
+                if spot_token:
+                    logger.warning(f"Using SPOT data for Trend fallback: {symbol}")
+                    df = self.historical_service.get_candles(spot_token, "NSE", "FIFTEEN_MINUTE", start_date, end_date)
+
             if df is None or len(df) < 20:
                 # Fallback: Compare futures vs spot
                 return self._fallback_trend(symbol)

@@ -21,8 +21,15 @@ if sys.platform.startswith('win'):
         print(f"Warning: Failed to set UTF-8 encoding: {e}")
 
 # Setup Logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
+# Setup Logging
+# Suppress most logs by default (WARNING), but allow INFO for specific modules
+logging.basicConfig(level=logging.WARNING, format='%(asctime)s [%(levelname)s] %(message)s')
 logger = logging.getLogger(__name__)
+
+# Configure Historical Data Service to show INFO logs
+historical_logger = logging.getLogger('historical_data_service')
+historical_logger.setLevel(logging.INFO)
+historical_logger.addHandler(logging.StreamHandler(sys.stdout))
 
 from flask_socketio import SocketIO, emit
 
@@ -61,7 +68,20 @@ angel_auth = AngelAuth(
     pin=app.config['ANGEL_PIN'],
     totp_key=app.config['ANGEL_TOTP_KEY']
 )
-execution_manager = ExecutionManager(angel_auth)
+
+# NOTE: No automatic login here!
+# Backend starts in "logged out" state
+# User MUST login via frontend (/login endpoint)
+# All services will wait for valid session from frontend
+logger.info("🔌 Backend initialized - waiting for frontend login")
+
+# Initialize risk_manager first (needed by execution_manager for transaction costs)
+from risk_manager import RiskManager
+risk_manager = RiskManager()
+
+# Pass risk_manager to execution_manager for PnL cost calculation
+execution_manager = ExecutionManager(angel_auth, risk_manager)
+
 strategy_engine = StrategyEngine()
 data_loader = DataLoader(angel_auth)
 backtest_engine = BacktestEngine(angel_auth)
@@ -71,15 +91,23 @@ historical_service = HistoricalDataService(angel_auth)
 # Initialize MySQL for advanced analytics and data storage
 mysql_db = None
 try:
-    from mysql_service import get_mysql_service
+    from mysql_service import get_mysql_service, MYSQL_AVAILABLE
     from config import MYSQL_CONFIG
     
+    logger.info(f"🔍 MySQL Connector Available: {MYSQL_AVAILABLE}")
     logger.info(f"🔍 MySQL Config: {MYSQL_CONFIG}")
-    mysql_db = get_mysql_service(MYSQL_CONFIG)
-    if mysql_db:
-        logger.info("✅ MySQL database connected for analytics")
+    
+    if MYSQL_AVAILABLE:
+        mysql_db = get_mysql_service(MYSQL_CONFIG)
+        if mysql_db and mysql_db.pool:
+            logger.info(f"✅ MySQL database connected for analytics (Pool: {mysql_db.pool})")
+        elif mysql_db:
+            logger.warning(f"⚠️ MySQL service created but pool is None")
+        else:
+            logger.warning("⚠️ MySQL service is None")
     else:
-        logger.warning("⚠️ MySQL not available, using SQLite only")
+        logger.warning("⚠️ MySQL connector not installed, using SQLite only")
+        
 except Exception as e:
     logger.error(f"❌ MySQL initialization failed: {e}")
     import traceback
@@ -134,11 +162,33 @@ vix_service = VIXService(ws_price_service, angel_auth)
 
 # Initialize Market Analysis Service (Support/Resistance, Targets)
 from market_analysis_service import MarketAnalysisService
+# Initialize Market Analysis Service (Support/Resistance, Targets)
+from market_analysis_service import MarketAnalysisService
 market_analysis_service = MarketAnalysisService(historical_service, ws_price_service, greeks_service)
+
+# --- HYBRID CANDLE SERVICE (NEW) ---
+from candle_service import CandleService
+candle_service = CandleService(historical_service, app.config.get('INSTRUMENTS'), mysql_db)
+
+# Wire WebSocket updates to Candle Service
+def on_websocket_tick(token, symbol, price):
+    # Only forward ticks if we track them in candle service (optimization)
+    # The CandleService handles its own filtering via token lookup
+    candle_service.on_tick(token, price, volume=0)
+
+ws_price_service.register_price_callback(on_websocket_tick)
 
 # Initialize Signal Analysis Service (Trading Logic Transparency)
 from signal_analysis_service import SignalAnalysisService
-signal_analysis_service = SignalAnalysisService(historical_service, strategy_engine, ws_price_service, pcr_service, vix_service)
+signal_analysis_service = SignalAnalysisService(
+    historical_service,
+    strategy_engine,
+    ws_price_service,
+    pcr_service,
+    vix_service,
+    app.config.get('INSTRUMENTS'),
+    candle_service # Inject new dependency
+)
 
 # Inject VIX service into LiveEngine
 live_engine.vix_service = vix_service
@@ -181,7 +231,6 @@ def validate_production_config():
     logger.info(f"   MAX_TRADES_PER_DAY: {Config.MAX_TRADES_PER_DAY}")
     logger.info(f"   MAX_LOSS_PER_DAY: ₹{Config.MAX_LOSS_PER_DAY}")
     logger.info(f"   MIN_CONFIDENCE_THRESHOLD: {Config.MIN_CONFIDENCE_THRESHOLD}")
-    return True
 
 # Validate configuration on startup
 try:
@@ -190,6 +239,11 @@ except ValueError as e:
     logger.critical(f"🚨 STARTUP ABORTED: {e}")
     logger.critical("Fix configuration in .env file and restart")
     # Don't exit - let supervisors handle restart, but log prominently
+
+# NOTE: Angel One login already handled by prefetch_historical_data()
+# No need for duplicate auto-login here - it creates conflicting sessions
+# The pre-fetch function logs in and fetches data successfully
+# logger.info("✅ Using session from historical data pre-fetch (no duplicate login)") - REMOVED
 
 # -------------------------------------------------------------------
 # ROUTES
@@ -240,6 +294,48 @@ def set_trading_mode():
     except Exception as e:
         logger.error(f"Mode switch error: {e}")
         return jsonify({'status': 'ERROR', 'error': str(e)}), 500
+
+
+@app.route('/logout', methods=['POST'])
+def logout():
+    """Logout and clear ALL session data - Complete cleanup"""
+    try:
+        logger.info("🚪 Logout requested - clearing all session data...")
+        
+        # 1. Stop WebSocket if running
+        if ws_price_service and hasattr(ws_price_service, 'disconnect'):
+            try:
+                ws_price_service.disconnect()
+                logger.info("✅ WebSocket disconnected")
+            except Exception as e:
+                logger.warning(f"WebSocket disconnect warning: {e}")
+        
+        # 2. Clear angel_auth session data in memory
+        angel_auth.auth_data = {}
+        angel_auth.smart_api = None
+        logger.info("✅ Cleared session from memory")
+        
+        # 3. Delete token file from disk
+        import os
+        token_file = os.path.join(os.getcwd(), "angel_tokens.json")
+        if os.path.exists(token_file):
+            os.remove(token_file)
+            logger.info(f"✅ Deleted {token_file}")
+        else:
+            logger.info("ℹ️ No token file to delete")
+        
+        logger.info("✅ Complete logout successful - all session data cleared")
+        api_logger.log_api_call('/logout', 'POST', {}, {'status': 'success'}, 200)
+        
+        return jsonify({
+            'status': 'success',
+            'message': 'Logged out successfully. All session data cleared. Please login again.'
+        })
+        
+    except Exception as e:
+        logger.error(f"❌ Logout error: {e}")
+        api_logger.log_api_call('/logout', 'POST', {}, {'status': 'error', 'error': str(e)}, 500)
+        return jsonify({'status': 'error', 'message': str(e)}), 500
 
 
 @app.route('/token-diagnostic', methods=['GET'])
@@ -690,6 +786,52 @@ def get_signal_analysis(symbol):
         logger.error(f"❌ Signal analysis endpoint exception for {symbol}: {e}", exc_info=True)
         return jsonify({'status': 'ERROR', 'error': str(e)}), 500
 
+@app.route('/debug-candle', methods=['GET'])
+def debug_candle():
+    """
+    Manual debug endpoint for fetching candles.
+    Query Params:
+        token: Instrument token (default: 59182)
+        exchange: NSE or NFO (default: NFO)
+        interval: FIVE_MINUTE, FIFTEEN_MINUTE, ONE_DAY (default: FIFTEEN_MINUTE)
+        days: Days back (default: 5)
+    """
+    try:
+        token = request.args.get('token', '59182')
+        exchange = request.args.get('exchange', 'NFO')
+        interval = request.args.get('interval', 'FIFTEEN_MINUTE')
+        days = int(request.args.get('days', 5))
+        
+        now = datetime.now()
+        from_date = now - timedelta(days=days)
+        
+        logger.info(f"🐞 DEBUG CANDLE: {token} {exchange} {interval} {from_date} to {now}")
+        
+        # Bypass get_candles wrapper to get RAW response if possible, 
+        # but get_candles is easier to use.
+        # Let's inspect what get_candles returns.
+        
+        # We need to access the raw API response to see if there's any other hint, 
+        # but the log already showed it.
+        
+        df = historical_service.get_candles(token, exchange, interval, from_date, now, use_cache=False)
+        
+        if df is not None:
+            return jsonify({
+                'status': 'OK',
+                'rows': len(df),
+                'head': df.head().to_dict(orient='records'),
+                'tail': df.tail().to_dict(orient='records')
+            })
+        else:
+            return jsonify({
+                'status': 'EMPTY', 
+                'details': 'Historical service returned None (check logs)'
+            })
+            
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/user-profile', methods=['GET'])
 def get_user_profile():
     """Get logged-in user profile from Angel One"""
@@ -710,26 +852,48 @@ def get_user_profile():
 
 @app.route('/login', methods=['POST'])
 def login():
+    print("DEBUG: /login endpoint hit!", file=sys.stdout, flush=True)
+    logger.info("=" * 70)
+    logger.info("🔐 LOGIN REQUEST RECEIVED")
+    logger.info("=" * 70)
+    
     success, message = angel_auth.login()
+    
+    logger.info(f"📤 LOGIN RESPONSE:")
+    logger.info(f"   Success: {success}")
+    logger.info(f"   Message: {message}")
+    
+    if success:
+        logger.info(f"   JWT Token: {angel_auth.auth_data.get('jwtToken', 'N/A')[:50]}...")
+        logger.info(f"   Client Code: {angel_auth.auth_data.get('clientcode', 'N/A')}")
+        logger.info(f"   User Name: {angel_auth.auth_data.get('name', 'N/A')}")
+    
     api_logger.log_api_call('/login', 'POST', {}, {'success': success, 'message': message}, 200 if success else 401)
+    
     if success:
         # Start WebSocket Service in Background
         if not ws_price_service.running:
-             logger.info("Starting WebSocket Service after Login...")
+             logger.info("🔌 Starting WebSocket Service after Login...")
              threading.Thread(target=ws_price_service.start, daemon=True).start()
 
         # Start Live Trading Engine in Background if not running
         if not live_engine.running:
+            logger.info("🤖 Starting Live Trading Engine after Login...")
             t = threading.Thread(target=live_engine.start, daemon=True)
             t.start()
             
         # Trigger Instrument Download in Background
         def auto_update():
             from token_manager import download_and_update_instruments
-            logger.info("Auto-updating instruments after login...")
+            logger.info("📥 Auto-updating instruments after login...")
             download_and_update_instruments(app)
             # Clear resolver cache after update
             instrument_resolver.clear_cache()
+            
+            # Subscribe to VIX after instruments are ready and WS is connected
+            logger.info("📊 Subscribing to VIX service...")
+            if vix_service:
+                vix_service.subscribe_to_vix()
             
         threading.Thread(target=auto_update, daemon=True).start()
         
@@ -749,8 +913,16 @@ def login():
         if not hasattr(app, 'heartbeat_started'):
             threading.Thread(target=heartbeat_loop, daemon=True).start()
             app.heartbeat_started = True
+        
+        logger.info("=" * 70)
+        logger.info("✅ LOGIN SUCCESSFUL - All services starting")
+        logger.info("=" * 70)
             
         return jsonify({'success': True, 'message': message})
+    
+    logger.info("=" * 70)
+    logger.info("❌ LOGIN FAILED")
+    logger.info("=" * 70)
     return jsonify({'success': False, 'message': message}), 401
 
 @app.route('/backtest', methods=['POST'])
@@ -1119,15 +1291,20 @@ if __name__ == '__main__':
     # Ensure tables exist
     with app.app_context():
         db.create_all()
-        
-    # Start WebSocket Service - Only if logged in (usually handled in /login)
-    if angel_auth.auth_data.get('jwtToken'):
-        logger.info("Starting WebSocket Service (Pre-logged in)...")
-        threading.Thread(target=ws_price_service.start, daemon=True).start()
+    
+    # NOTE: Backend starts WITHOUT automatic login or service startup
+    # User MUST login via frontend dashboard (http://localhost:5000 → Login button)
+    # After /login endpoint succeeds, it will start WebSocket and LiveTradingEngine
+    logger.info("=" * 70)
+    logger.info("🚀 Backend started - NO auto-login, NO auto-WebSocket")
+    logger.info("📋 Please open http://localhost:5000 and click LOGIN")
+    logger.info("=" * 70)
+    
+    # DO NOT START WEBSOCKET HERE - wait for frontend login
+    # DO NOT START LIVE ENGINE HERE - wait for frontend login
+    # All services start ONLY after successful /login endpoint call
+    
+    # === START FLASK APP ===
+    logger.info("🚀 Application Starting on port 5000...")
+    socketio.run(app, host='0.0.0.0', port=5000, allow_unsafe_werkzeug=True)
 
-    # Start Live Trading Engine
-    live_engine_thread = threading.Thread(target=live_engine.start)
-    live_engine_thread.daemon = True
-    live_engine_thread.start()
-        
-    socketio.run(app, debug=True, port=5000)

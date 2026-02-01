@@ -11,6 +11,7 @@ import ProfessionalHeader from './ProfessionalHeader';
 import SignalStream from './SignalStream';
 import Reports from './Reports';
 import ErrorBoundary from './ErrorBoundary';
+import Login from './Login';
 import './professional.css';
 
 // Environment-based configuration
@@ -18,6 +19,10 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 const WS_URL = process.env.REACT_APP_WS_URL || API_URL;
 
 function App() {
+    // Authentication State - NO AUTO-LOGIN
+    const [isLoggedIn, setIsLoggedIn] = useState(false);
+    const [isLoggingIn, setIsLoggingIn] = useState(false);
+
     const [socket, setSocket] = useState(null);
     const [prices, setPrices] = useState({});
     const [positions, setPositions] = useState([]);
@@ -72,8 +77,11 @@ function App() {
             console.warn('⚠️ WebSocket Disconnected:', reason);
             setSystemHealth(prev => ({ ...prev, backend_connected: false, ws_connected: false }));
             if (reason === 'io server disconnect') {
-                // Server disconnected, manually reconnect
-                newSocket.connect();
+                // Server disconnected us manually (likely restart or auth fail)
+                // Wait 2s before trying to reconnect to avoid spam layout
+                setTimeout(() => {
+                    newSocket.connect();
+                }, 2000);
             }
             setGlobalError("Real-time connection lost. Reconnecting...");
         });
@@ -249,7 +257,7 @@ function App() {
         };
 
         fetchMarketAnalysis();
-        const interval = setInterval(fetchMarketAnalysis, 10000);
+        const interval = setInterval(fetchMarketAnalysis, 20000);
         return () => clearInterval(interval);
     }, []);
 
@@ -274,7 +282,7 @@ function App() {
         };
 
         fetchSignalAnalysis();
-        const interval = setInterval(fetchSignalAnalysis, 5000); // 5s Updates for responsiveness
+        const interval = setInterval(fetchSignalAnalysis, 15000); // Increased to 15s to match backend delays
         return () => clearInterval(interval);
     }, []);
 
@@ -287,9 +295,52 @@ function App() {
         }
     };
 
-    const handleLogout = () => {
+    const handleLogin = async () => {
+        setIsLoggingIn(true);
+        try {
+            const response = await axios.post(`${API_URL}/login`);
+            if (response.data.success) {
+                setIsLoggedIn(true);
+                setGlobalError(null);
+                // Fetch user profile after successful login
+                const profileRes = await axios.get(`${API_URL}/user-profile`);
+                if (profileRes.data.success) setUserProfile(profileRes.data.user);
+            } else {
+                setGlobalError(response.data.message || 'Login failed');
+            }
+        } catch (error) {
+            console.error('Login error:', error);
+            setGlobalError(error.response?.data?.message || 'Login failed. Please try again.');
+        } finally {
+            setIsLoggingIn(false);
+        }
+    };
+
+    const handleLogout = async () => {
         if (window.confirm('Are you sure you want to logout?')) {
-            setUserProfile(null);
+            try {
+                // Call backend /logout to delete token file
+                await axios.post(`${API_URL}/logout`);
+
+                // Clear frontend state
+                setIsLoggedIn(false);
+                setUserProfile(null);
+                setPrices({});
+                setPositions([]);
+
+                // Disconnect socket
+                if (socket) {
+                    socket.disconnect();
+                    setSocket(null);
+                }
+
+                console.log('✅ Logged out successfully');
+            } catch (error) {
+                console.error('Logout error:', error);
+                // Still logout frontend even if backend call fails
+                setIsLoggedIn(false);
+                setUserProfile(null);
+            }
         }
     };
 
@@ -308,6 +359,21 @@ function App() {
         }
     };
 
+    // Show Login Page if not logged in
+    if (!isLoggedIn) {
+        return (
+            <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 font-sans selection:bg-blue-500/30">
+                {globalError && (
+                    <div className="bg-red-600 text-white text-center py-2 text-xs font-bold uppercase tracking-widest animate-pulse">
+                        ⚠️ {globalError}
+                    </div>
+                )}
+                <Login onLogin={handleLogin} isLoggingIn={isLoggingIn} />
+            </div>
+        );
+    }
+
+    // Show Dashboard only after login
     return (
         <Router>
             <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 font-sans selection:bg-blue-500/30">

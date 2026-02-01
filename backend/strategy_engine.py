@@ -180,7 +180,8 @@ class StrategyEngine:
             
             # 2. Regime Filter (Influence via penalty, NOT block)
             regime, penalty, regime_reason = self.classify_market_regime(df_15m)
-            score += 20 + penalty # Base 20, apply penalty
+            # Apply penalty with floor to prevent negative base score
+            score = max(5, 20 + penalty)  # Ensure base score stays positive
             reasons['regime'] = f"{regime} ({penalty:+d} pts)"
             
             # 3. Trend Alignment (Primary Driver)
@@ -195,8 +196,8 @@ class StrategyEngine:
                 reasons['trend'] = f"Aligned {int(trend_5m)} (+40 pts)"
                 aligned = True
             else:
-                # PENALTY instead of block - misalignment is severe but not absolute
-                score -= 30  # Heavy penalty but not blocking
+                # PENALTY instead of block - use max to prevent going below 0
+                score = max(0, score - 30)  # Heavy penalty but keep non-negative
                 aligned = False
                 reasons['trend'] = f"Misaligned (-30 pts)"
 
@@ -240,6 +241,9 @@ class StrategyEngine:
                 reasons['volume'] = "Normal (+5)"
 
             # 6. CLAMP SCORE to 0-100 range (CRITICAL)
+            # Safety check: score should already be non-negative from logic above
+            if score < 0:
+                logger.warning(f"⚠️ Score went negative ({score}) before clamp - logic bug!")
             score = max(0, min(100, score))
             reasons['total_score'] = score
             
@@ -324,6 +328,7 @@ class StrategyEngine:
         """
         Updates TSL for LONG positions.
         TSL only moves UP (protecting profit as price rises).
+        Priority: 20% Trail → Breakeven → Standard Trail → Hold
         """
         entry = float(position.get('entry', 0))
         current_tsl = float(position.get('trailing_sl', 0) or position.get('sl', 0))
@@ -331,22 +336,19 @@ class StrategyEngine:
         if current_price <= entry:
             return current_tsl
             
-        # Profit Protection Logic
+        # Profit Protection Logic - Clear Priority Order
         profit_pct = (current_price - entry) / entry
         
-        # 1. Move to Breakeven at 10% profit
-        if profit_pct >= 0.10 and current_tsl < entry:
-            return entry
-            
-        # 2. Trail by 10% if profit > 20%
+        # Determine new TSL based on profit level (single decision path)
         if profit_pct >= 0.20:
+            # High profit: Aggressive trail at 90% of current price
             new_tsl = current_price * 0.90
-            if new_tsl > current_tsl:
-                return new_tsl
-                
-        # 3. Standard Trail (85% of current price)
-        standard_trail = current_price * 0.85
-        if standard_trail > current_tsl:
-            return standard_trail
-            
-        return current_tsl
+        elif profit_pct >= 0.10:
+            # Medium profit: Move to breakeven
+            new_tsl = entry
+        else:
+            # Low profit: Standard trail at 85% of current price
+            new_tsl = current_price * 0.85
+        
+        # TSL only moves UP, never down
+        return max(new_tsl, current_tsl)

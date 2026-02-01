@@ -48,7 +48,8 @@ class HistoricalDataService:
         interval: str, 
         from_date: datetime, 
         to_date: datetime,
-        use_cache: bool = True
+        use_cache: bool = True,
+        retry_on_empty: bool = False  # New parameter to enable aggressive retry
     ) -> Optional[pd.DataFrame]:
         """
         Fetch historical candle data with rate limiting and caching.
@@ -60,6 +61,7 @@ class HistoricalDataService:
             from_date: Start datetime
             to_date: End datetime
             use_cache: Whether to use cached data (default: True)
+            retry_on_empty: If True, waits 2 mins and retries if API returns no data (useful for startup)
             
         Returns:
             DataFrame with OHLCV data or None
@@ -75,13 +77,29 @@ class HistoricalDataService:
                 "todate": to_date.strftime('%Y-%m-%d %H:%M')
             }
             
-            logger.info(f"📊 Fetching {interval} candles for token {token} from {params['fromdate']} to {params['todate']}")
+            logger.info("=" * 70)
+            logger.info(f"📊 HISTORICAL DATA API REQUEST")
+            logger.info(f"   Request Body (Params): {params}")  # Added full params log
+            logger.info("=" * 70)
             
             # Use rate-limited API call
             def _fetch():
                 return self.auth.get_instance().getCandleData(params)
             
+            # Initial Fetch
             response = self.api.call(_fetch, use_cache=use_cache, max_retries=3)
+            
+            logger.info(f"📥 HISTORICAL DATA API RESPONSE:")
+            logger.info(f"   Response Body: {response}")  # Added full response log
+            logger.info("=" * 70)
+            
+            # RETRY LOGIC (User Requested: "wait 2 min then hit the api again")
+            if (not response or not response.get('data')) and retry_on_empty:
+                logger.warning(f"⚠️ Empty/Null data for {token} {interval}. Waiting 2 minutes before RETRY...")
+                import time
+                time.sleep(120)  # Wait 2 minutes
+                logger.info(f"🔄 Retrying fetch for {token} {interval}...")
+                response = self.api.call(_fetch, use_cache=False, max_retries=3)  # Disable cache for retry
             
             if response and response.get('data'):
                 df = pd.DataFrame(
@@ -97,14 +115,16 @@ class HistoricalDataService:
                     if col in df.columns:
                         df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
                 
-                logger.info(f"✅ Fetched {len(df)} {interval} candles for token {token}")
+                logger.info(f"✅ Successfully processed {len(df)} {interval} candles for token {token}")
                 return df
             else:
-                logger.warning(f"⚠️ No data returned for token {token} {interval} - Response: {response}")
+                logger.warning(f"⚠️ No data returned for token {token} {interval} even after retry - Response: {response}")
                 return None
                 
         except Exception as e:
             logger.error(f"❌ Candle data fetch failed for token {token}: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             return None
             
     def get_5m_and_15m_data(

@@ -1,20 +1,27 @@
 """
-MySQL Database Service
-======================
-
+MySQL Database Service (Optional)
+==================================
 Handles all MySQL database operations for storing trading data.
-Works alongside SQLite for backward compatibility.
-
-Features:
-- Store real-time market data
-- Store indicators and signals
-- Store trade execution details
-- Performance analytics
-- Missed opportunities tracking
+System will work without MySQL if mysql-connector-python is not installed.
 """
 
-import mysql.connector
-from mysql.connector import Error, pooling
+# Optional MySQL Connector - System will work without it
+try:
+    import mysql.connector
+    from mysql.connector import Error, pooling
+    MYSQL_AVAILABLE = True
+except ImportError:
+    MYSQL_AVAILABLE = False
+    # Create dummy classes to prevent NameError
+    class Error(Exception):
+        """Dummy MySQL Error class when mysql-connector-python not installed"""
+        pass
+    class pooling:
+        """Dummy pooling class when mysql-connector-python not installed"""
+        @staticmethod
+        def MySQLConnectionPool(*args, **kwargs):
+            return None
+    
 import logging
 import json
 from datetime import datetime, date
@@ -22,6 +29,9 @@ from typing import Optional, Dict, List, Any
 from decimal import Decimal
 
 logger = logging.getLogger(__name__)
+
+if not MYSQL_AVAILABLE:
+    logger.warning("⚠️ mysql-connector-python not installed. MySQL features disabled. Install with: pip install mysql-connector-python")
 
 
 class MySQLService:
@@ -41,6 +51,11 @@ class MySQLService:
             user: MySQL user
             password: MySQL password
         """
+        if not MYSQL_AVAILABLE:
+            logger.warning("⚠️ MySQL connector not available - MySQL service disabled")
+            self.pool = None
+            return
+            
         self.config = {
             'host': host,
             'port': port,
@@ -67,6 +82,9 @@ class MySQLService:
     
     def get_connection(self):
         """Get connection from pool"""
+        if not self.pool:
+            return None
+            
         try:
             return self.pool.get_connection()
         except Error as e:
@@ -179,6 +197,61 @@ class MySQLService:
         )
         
         return self.execute_query(query, params)
+    
+    def get_latest_candle(self, symbol: str, timeframe: str) -> Optional[Dict]:
+        """
+        Get the most recent candle for a symbol/timeframe.
+        
+        Args:
+            symbol: Symbol name (e.g., NIFTY)
+            timeframe: '5m', '15m'
+            
+        Returns:
+            Dict or None
+        """
+        table_map = {
+            '1m': 'candles_1m',
+            '5m': 'candles_5m',
+            '15m': 'candles_15m'
+        }
+        table = table_map.get(timeframe)
+        if not table:
+            return None
+            
+        query = f"SELECT * FROM {table} WHERE symbol = %s ORDER BY timestamp DESC LIMIT 1"
+        
+        results = self.execute_query(query, (symbol,), fetch=True)
+        return results[0] if results else None
+
+    def get_recent_candles(self, symbol: str, timeframe: str, days: int = 5) -> List[Dict]:
+        """
+        Get recent candles for filling in-memory buffer info.
+        
+        Args:
+            symbol: Symbol name
+            timeframe: '5m', '15m'
+            days: Number of days back to look
+            
+        Returns:
+            List of candle dicts
+        """
+        table_map = {
+            '1m': 'candles_1m',
+            '5m': 'candles_5m',
+            '15m': 'candles_15m'
+        }
+        table = table_map.get(timeframe)
+        if not table:
+            return []
+            
+        query = f"""
+            SELECT * FROM {table} 
+            WHERE symbol = %s 
+            AND timestamp >= DATE_SUB(NOW(), INTERVAL %s DAY)
+            ORDER BY timestamp ASC
+        """
+        
+        return self.execute_query(query, (symbol, days), fetch=True) or []
     
     def store_indicators(self, data: Dict):
         """Store calculated technical indicators"""

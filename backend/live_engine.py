@@ -1,10 +1,11 @@
 import time
 import logging
+import pytz
 from datetime import datetime, timedelta
 import pandas as pd
 from models import db, TradeInfo
 from config import Config
-from notifications import send_entry_alert, send_exit_alert, send_eod_report
+from notifications import send_entry_alert, send_exit_alert, send_eod_report, send_telegram_message
 from emergency_stop import kill_switch
 from risk_manager import RiskManager
 from performance_tracker import PerformanceTracker
@@ -104,7 +105,7 @@ class LiveTradingEngine:
 
     def check_pending_orders(self):
         """
-        Recover trades stuck in PENDING state (Limit orders not immediately filled)
+        Recover trades stuck in PENDING state using Order ID
         """
         try:
             pending_trades = TradeInfo.query.filter(
@@ -113,21 +114,30 @@ class LiveTradingEngine:
             ).all()
             
             for trade in pending_trades:
-                # Ask Execution Manager to check status
-                # We need a new method in ExecutionManager or reuse raw check
-                # For now, we assume ExecutionManager can poll status if we pass order ID?
-                # Actually, ExecutionManager doesn't store Order ID in DB explicitly (it's in trade object? No).
-                # Wait, TradeInfo doesn't have 'order_id' column in the model I viewed?
-                # Let's check model again. Model has NO order_id. This is a flaw.
-                # However, for now, we can only emit a warning or try to close if it's too old.
+                if not trade.order_id:
+                     # Legacy or Paper failure handling
+                     logger.warning(f"⚠️ Zombie Trade {trade.id} has NO Order ID. Marking CANCELLED.")
+                     trade.status = 'CANCELLED'
+                     db.session.commit()
+                     continue
+
+                # Check Real Status
+                status = self.execution.check_order_status(trade.order_id)
                 
-                # Without Order ID, we can't query the API for this specific order.
-                # We must rely on PENDING -> TIMEOUT or PENDING -> ASSUMED OPEN?
-                # For safety in this version:
-                logger.warning(f"⚠️ Zombie Trade Detected: {trade.id} {trade.trading_symbol}. Marking FAILED/CANCELLED to prevent stuck state.")
-                trade.status = 'CANCELLED'
-                trade.note = "Auto-cancelled by Zombie Checker"
-                db.session.commit()
+                if status:
+                    status = status.upper()
+                    if status == 'COMPLETE':
+                         logger.info(f"✅ Pending Trade {trade.id} confirmed COMPLETE.")
+                         trade.status = 'OPEN'
+                         db.session.commit()
+                    elif status in ['REJECTED', 'CANCELLED']:
+                         logger.warning(f"❌ Pending Trade {trade.id} was {status}.")
+                         trade.status = 'REJECTED'
+                         db.session.commit()
+                    elif status == 'OPEN':
+                         pass # Still open in broker, wait.
+                else:
+                    logger.warning(f"⚠️ Could not verify status for Order {trade.order_id}")
                 
         except Exception as e:
             logger.error(f"Pending Order Check Failed: {e}")
@@ -209,15 +219,121 @@ class LiveTradingEngine:
         """
         # === STEP 1: Fetch Market Data ===
         fut_token = Config.INSTRUMENTS[symbol]['token']
+        
+        # === EARLY GATING: Duplicate Trade Prevention ===
+        # Check BEFORE fetching data to save API calls
+        existing_open_trade = TradeInfo.query.filter(
+            TradeInfo.symbol == symbol,
+            TradeInfo.status == 'OPEN',
+            TradeInfo.date == now.date(),
+            TradeInfo.is_paper == self.execution.is_paper
+        ).first()
+        
+        if existing_open_trade:
+            logger.warning(f"⚠️ Trade already OPEN for {symbol}: ID {existing_open_trade.id}, {existing_open_trade.trading_symbol}")
+            return
+        
+        # === EARLY GATING: Per-Instrument Position Limit ===
+        symbol_open_count = TradeInfo.query.filter(
+            TradeInfo.symbol == symbol,
+            TradeInfo.status == 'OPEN',
+            TradeInfo.is_paper == self.execution.is_paper
+        ).count()
+        
+        if symbol_open_count >= 1:  # Max 1 trade per instrument
+            logger.warning(f"⚠️ Already have {symbol_open_count} open trade(s) for {symbol}")
+            return
+        
+        # Try WebSocket first
         current_futures_price = self.ws_price_service.get_price(fut_token, max_age_seconds=30)
         
+        # CRITICAL FALLBACK: If WebSocket unavailable, fetch from Historical API
         if not current_futures_price:
-            logger.warning(f"⚠️ No Pricing Data for {symbol}")
+            logger.warning(f"⚠️ WebSocket price unavailable for {symbol} futures, using Historical API fallback...")
+            
+            try:
+                # Fetch last 1 day of 5-minute data to get most recent close
+                now_ts = datetime.now()
+                df_fut = self.historical_service.get_candles(
+                    fut_token, 
+                    "NFO", 
+                    "FIVE_MINUTE", 
+                    now_ts - timedelta(days=1), 
+                    now_ts
+                )
+                
+                if df_fut is not None and not df_fut.empty:
+                    current_futures_price = float(df_fut['close'].iloc[-1])
+                    logger.info(f"✅ Fallback price retrieved: {symbol} Futures = ₹{current_futures_price}")
+                else:
+                    logger.error(f"❌ Fallback failed: No historical data for {symbol} futures")
+                    return
+                    
+            except Exception as e:
+                logger.error(f"❌ Fallback price fetch failed: {e}")
+                return
+        
+        if not current_futures_price:
+            logger.warning(f"⚠️ No Pricing Data for {symbol} (both WebSocket and fallback failed)")
             return
 
-        # === STEP 2: Fetch Historical Data ===
-        df_5m = self.historical_service.get_candles(fut_token, "NFO", "FIVE_MINUTE", now-timedelta(days=2), now)
-        df_15m = self.historical_service.get_candles(fut_token, "NFO", "FIFTEEN_MINUTE", now-timedelta(days=5), now)
+        # === STEP 2: Fetch Historical Data (WITH RETRIES BUT OPTIMIZED) ===
+        # Angel One API is intermittently unreliable, so we retry but with limits
+        
+        df_5m = None
+        df_15m = None
+        max_retries = 3  # Reduced from 5 to prevent blocking
+        
+        # Fetch 5m data with retries
+        for attempt in range(max_retries):
+            try:
+                df_5m = self.historical_service.get_candles(
+                    fut_token, "NFO", "FIVE_MINUTE", 
+                    now-timedelta(days=2), now,
+                    use_cache=True  # Use cached data if API fails
+                )
+                if df_5m is not None and not df_5m.empty:
+                    logger.info(f"✅ Got 5m data on attempt {attempt + 1}")
+                    break
+                else:
+                    logger.warning(f"⚠️ 5m data empty, retry {attempt + 1}/{max_retries}")
+                    time.sleep(1 + attempt)  # Linear backoff: 1s, 2s, 3s
+            except Exception as e:
+                logger.warning(f"⚠️ 5m fetch failed attempt {attempt + 1}/{max_retries}: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(1 + attempt)
+                else:
+                    logger.error("❌ All 5m fetch attempts exhausted")
+        
+        time.sleep(3) # Angel One rate limit spacing
+        
+        # Fetch 15m data with retries
+        for attempt in range(max_retries):
+            try:
+                df_15m = self.historical_service.get_candles(
+                    fut_token, "NFO", "FIFTEEN_MINUTE", 
+                    now-timedelta(days=5), now,
+                    use_cache=True
+                )
+                if df_15m is not None and not df_15m.empty:
+                    logger.info(f"✅ Got 15m data on attempt {attempt + 1}")
+                    break
+                else:
+                    logger.warning(f"⚠️ 15m data empty, retry {attempt + 1}/{max_retries}")
+                    time.sleep(1 + attempt)
+            except Exception as e:
+                logger.warning(f"⚠️ 15m fetch failed attempt {attempt + 1}/{max_retries}: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(1 + attempt)
+                else:
+                    logger.error("❌ All 15m fetch attempts exhausted")
+        
+        time.sleep(3) # Wait before next potential call
+        
+        # Final validation
+        if df_5m is None or df_5m.empty or df_15m is None or df_15m.empty:
+            logger.error(f"❌ Cannot generate signal: 5m={'OK' if df_5m is not None and not df_5m.empty else 'FAIL'}, 15m={'OK' if df_15m is not None and not df_15m.empty else 'FAIL'}")
+            return
         
         # === STEP 3: Generate Signal (ALWAYS) ===
         action, confidence, score, reasons = self.strategy.check_entry_signal(df_5m, df_15m)
@@ -281,32 +397,51 @@ class LiveTradingEngine:
             send_telegram_message(f"🛑 Daily Loss Limit Hit\nLoss: ₹{today_pnl:.2f}\nLimit: ₹{Config.MAX_LOSS_PER_DAY}\n⚠️ Trading halted for today")
             return
         
-        # === STEP 5.7: Duplicate Trade Prevention ===
-        existing_open_trade = TradeInfo.query.filter(
-            TradeInfo.symbol == symbol,
-            TradeInfo.status == 'OPEN',
-            TradeInfo.date == now.date(),
-            TradeInfo.is_paper == self.execution.is_paper
-        ).first()
-        
-        if existing_open_trade:
-            logger.warning(f"⚠️ Trade already OPEN for {symbol}: ID {existing_open_trade.id}, {existing_open_trade.trading_symbol}")
-            return
-            
         # === STEP 6: Instrument Selection ===
         expiry = self.ws_price_service.instrument_resolver.get_current_expiry(symbol)
         strike = self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
         opt_type = 'CE' if action == 'BUY' else 'PE'
         
+        logger.info(f"🔍 Resolving Option: {symbol} {expiry} Strike={strike} Type={opt_type}")
+        
         token = self.ws_price_service.instrument_resolver.get_option_token(symbol, expiry, strike, opt_type)
         if not token:
             logger.error(f"❌ Token Resolution Failed: {symbol} {expiry} {strike} {opt_type}")
+            logger.error(f"   Available expiries: {self.ws_price_service.instrument_resolver.get_current_expiry(symbol)}")
             return
-            
+        
+        logger.info(f"✅ Token Resolved: {token}")
+        
+        # Try to get price from WebSocket first
         opt_ltp = self.ws_price_service.get_price(token)
-        if not opt_ltp:
-            logger.warning(f"⚠️ Option Price Unavailable: {token}")
-            return
+        
+        if not opt_ltp or opt_ltp <= 0:
+            logger.warning(f"⚠️ WebSocket Price Unavailable for token {token}. Attempting to subscribe and wait...")
+            
+            # 1. Force Subscription
+            self.ws_price_service.subscribe([token], mode='e')
+            
+            # 2. Wait for tick arrival (max 2 seconds)
+            for _ in range(4):
+                time.sleep(0.5)
+                opt_ltp = self.ws_price_service.get_price(token)
+                if opt_ltp and opt_ltp > 0:
+                    logger.info(f"✅ Price received after subscription: {opt_ltp}")
+                    break
+            
+            # 3. Final Check
+            if not opt_ltp or opt_ltp <= 0:
+                # FALLBACK: Try to get trading symbol and fetch last close or estimate
+                trading_symbol = self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token)
+                
+                if trading_symbol:
+                    logger.error(f"❌ Cannot proceed without live option price for {trading_symbol} (Token: {token})")
+                    return
+                else:
+                    logger.error(f"❌ Cannot resolve trading symbol for token {token}")
+                    return
+        
+        logger.info(f"💰 Option LTP: {opt_ltp} for token {token}")
 
         # === STEP 7: Position Sizing (Confidence-based) ===
         # Map confidence to risk percentage
@@ -326,10 +461,11 @@ class LiveTradingEngine:
         )
         
         # === STEP 8: Execution ===
-        logger.info(f"⚡ EXECUTING {action}: {symbol} {opt_type} @ {strike} | Qty: {qty} | Conf: {confidence}/100")
+        trading_symbol = self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token)
+        logger.info(f"⚡ EXECUTING {action}: {symbol} {opt_type} @ {strike} | Symbol: {trading_symbol} | Qty: {qty} | Conf: {confidence}/100")
         
         trade = self.execution.place_order(
-            symbol=self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token),
+            symbol=trading_symbol,
             token=token, 
             side='BUY',  # Always BUY options
             quantity=qty, 
@@ -337,6 +473,7 @@ class LiveTradingEngine:
         )
         
         if trade:
+            logger.info(f"✅ TRADE PLACED SUCCESSFULLY: ID={trade.id} {trading_symbol} Qty={qty} Entry={trade.entry_price}")
             # === DB UPDATE ===
             trade.strategy_direction = action
             
@@ -351,6 +488,10 @@ class LiveTradingEngine:
             
             # === TELEGRAM NOTIFICATION (Only after DB success) ===
             send_entry_alert(trade)
+            logger.info(f"📱 Telegram notification sent for Trade ID {trade.id}")
+        else:
+            logger.error(f"❌ TRADE PLACEMENT FAILED: ExecutionManager.place_order returned None")
+            logger.error(f"   Attempted: {action} {trading_symbol} Qty={qty} Price={opt_ltp}")
 
     def generate_eod_report(self):
         """
