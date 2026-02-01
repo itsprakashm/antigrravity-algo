@@ -29,18 +29,20 @@ class AngelAuth:
             if not all([self.api_key, self.client_id, self.pin, self.totp_key]):
                 return False, "Credentials missing in Config/Env"
 
-            # Force fresh instance for new login to avoid stale state
-            self.smart_api = SmartConnect(api_key=self.api_key)
-            
-            # Try to load existing valid token
+            # 1. Try to load tokens from file FIRST
             if self._load_token():
                 logger.info("Using cached Angel One session")
                 try:
-                    self.smart_api.setAccessToken(self.auth_data['jwtToken'])
-                    self.smart_api.setFeedToken(self.auth_data['feedToken'])
+                    # Construct SmartConnect WITH the tokens
+                    self.smart_api = SmartConnect(
+                        api_key=self.api_key,
+                        access_token=self.auth_data.get('jwtToken'),
+                        refresh_token=self.auth_data.get('refreshToken'),
+                        feed_token=self.auth_data.get('feedToken')
+                    )
                     
-                    # Verify by fetching profile (Cheap call)
-                    profile = self.smart_api.getProfile(self.auth_data['refreshToken'])
+                    # Verify by fetching profile
+                    profile = self.smart_api.getProfile(self.auth_data.get('refreshToken'))
                     if profile and profile.get('status'):
                         logger.info(f"Token Verified. Welcome {profile.get('data', {}).get('name', 'User')}")
                         return True, "Logged in via Cache"
@@ -49,8 +51,10 @@ class AngelAuth:
                 except Exception as e:
                     logger.warning(f"Cached token invalid: {e}")
             
-            # New Login
+            # 2. If Cache Failed, New Login
             logger.info("Initiating new Angel One login")
+            self.smart_api = SmartConnect(api_key=self.api_key)
+            
             try:
                 totp = pyotp.TOTP(self.totp_key).now()
             except Exception as e:
@@ -61,16 +65,6 @@ class AngelAuth:
             if data['status']:
                 self.auth_data = data['data']
                 self._save_token()
-                
-                # CRITICAL FIX: Explicitly set tokens on the instance
-                # Some SDK versions do not auto-set this on generateSession
-                try:
-                    self.smart_api.setAccessToken(self.auth_data['jwtToken'])
-                    self.smart_api.setFeedToken(self.auth_data['feedToken'])
-                    logger.info("✅ Tokens explicitly set on SmartApi instance")
-                except Exception as e:
-                    logger.error(f"Failed to set tokens on instance: {e}")
-
                 logger.info("Angel One Login Successful")
                 return True, "Login Successful"
             else:

@@ -1292,17 +1292,33 @@ if __name__ == '__main__':
     with app.app_context():
         db.create_all()
     
-    # NOTE: Backend starts WITHOUT automatic login or service startup
-    # User MUST login via frontend dashboard (http://localhost:5000 → Login button)
-    # After /login endpoint succeeds, it will start WebSocket and LiveTradingEngine
+    # AUTO-START logic: Try to load existing session (created by run_system.bat -> perform_login.py)
     logger.info("=" * 70)
-    logger.info("🚀 Backend started - NO auto-login, NO auto-WebSocket")
-    logger.info("📋 Please open http://localhost:5000 and click LOGIN")
-    logger.info("=" * 70)
+    logger.info("🚀 Backend Starting... Checking for Pre-Existing Session...")
     
-    # DO NOT START WEBSOCKET HERE - wait for frontend login
-    # DO NOT START LIVE ENGINE HERE - wait for frontend login
-    # All services start ONLY after successful /login endpoint call
+    try:
+        # Check if we can login via cache immediately
+        success, msg = angel_auth.login()
+        if success:
+            logger.info(f"✅ Auto-Login Successful: {msg}")
+            
+            # Start WebSocket
+            if not ws_price_service.running:
+                logger.info("🔌 Starting WebSocket Service...")
+                threading.Thread(target=ws_price_service.start, daemon=True).start()
+                
+            # Start Live Engine
+            if not live_engine.running:
+                logger.info("🚀 Starting Live Trading Engine...")
+                threading.Thread(target=live_engine.start, daemon=True).start()
+        else:
+            logger.warning("⚠️ No valid session found on startup. Services will NOT start automatically.")
+            logger.warning("   Please ensure run_system.bat executed perform_login.py successfully.")
+            
+    except Exception as e:
+        logger.error(f"❌ Startup Auto-Login Failed: {e}")
+
+    logger.info("=" * 70)
     
     # === START FLASK APP ===
     logger.info("🚀 Application Starting on port 5000...")

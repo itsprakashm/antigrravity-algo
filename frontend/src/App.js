@@ -19,9 +19,14 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 const WS_URL = process.env.REACT_APP_WS_URL || API_URL;
 
 function App() {
-    // Authentication State - NO AUTO-LOGIN
-    const [isLoggedIn, setIsLoggedIn] = useState(false);
+    // Authentication State - ASSUME LOGGED IN (Handled by BAT file)
+    const [isLoggedIn, setIsLoggedIn] = useState(true);
     const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+    // ... existing state ... 
+
+    // NO Login Screen Render Block - Always show Dashboard
+    // If backend isn't ready, systemHealth or globalError will show it.
 
     const [socket, setSocket] = useState(null);
     const [prices, setPrices] = useState({});
@@ -359,19 +364,13 @@ function App() {
         }
     };
 
-    // Show Login Page if not logged in
+    // Show Dashboard directly
+    // The Login component block is removed
+    /*
     if (!isLoggedIn) {
-        return (
-            <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 font-sans selection:bg-blue-500/30">
-                {globalError && (
-                    <div className="bg-red-600 text-white text-center py-2 text-xs font-bold uppercase tracking-widest animate-pulse">
-                        ⚠️ {globalError}
-                    </div>
-                )}
-                <Login onLogin={handleLogin} isLoggingIn={isLoggingIn} />
-            </div>
-        );
+       // ... Login component removed ...
     }
+    */
 
     // Show Dashboard only after login
     return (
