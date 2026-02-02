@@ -3,7 +3,7 @@ import logging
 import pytz
 from datetime import datetime, timedelta
 import pandas as pd
-from models import db, TradeInfo
+from models import db, TradeInfo, SignalHistory
 from config import Config
 from notifications import send_entry_alert, send_exit_alert, send_eod_report, send_telegram_message
 from emergency_stop import kill_switch
@@ -38,6 +38,9 @@ class LiveTradingEngine:
         # Greeks Cache
         self.greeks_cache = {}
         self.greeks_cache_ttl = 60
+        
+        # Signal Cache for UI (NEW)
+        self.latest_signals = {}
         
         # EOD Report flag
         self.eod_report_sent = None
@@ -184,15 +187,32 @@ class LiveTradingEngine:
             trade.trailing_sl = new_tsl
             db.session.commit()
 
-        # 3. Check Exit
+        # 3. Get Underlying Futures Price for Structural SL
+        underlying_token = Config.INSTRUMENTS[trade.symbol]['token']
+        underlying_price = self.ws_price_service.get_price(underlying_token)
+
+        # 4. Check Exit with Structural SL
         position_dict = {
             'sl': trade.stop_loss,
             'target': trade.target,
-            'trailing_sl': trade.trailing_sl
+            'trailing_sl': trade.trailing_sl,
+            'structure_sl': trade.structure_sl,
+            'option_type': trade.option_type
         }
         
+        # Log structural SL check for monitoring
+        logger.info(
+            f"[STRUCTURE CHECK] {trade.trading_symbol} | "
+            f"Underlying={underlying_price} | "
+            f"Structure_SL={trade.structure_sl} | "
+            f"OptionType={trade.option_type}"
+        )
+        
         should_exit, exit_level, reason = self.strategy.check_exit_condition(
-            position_dict, ltp, now
+            position_dict,
+            ltp,
+            now,
+            underlying_price=underlying_price
         )
 
         if should_exit:
@@ -336,10 +356,50 @@ class LiveTradingEngine:
             return
         
         # === STEP 3: Generate Signal (ALWAYS) ===
-        action, confidence, score, reasons = self.strategy.check_entry_signal(df_5m, df_15m)
+        try:
+            action, confidence, score, reasons = self.strategy.check_entry_signal(df_5m, df_15m)
+        except Exception as e:
+            logger.critical(f"🔥 SIGNAL ENGINE CRASH: {e}", exc_info=True)
+            return
+        
+        # Backward compatibility: Map BUY/SELL to CALL/PUT
+        if action == 'BUY':
+            action = 'CALL'
+        elif action == 'SELL':
+            action = 'PUT'
         
         # === SIGNAL LOGGING (Transparency) ===
         logger.info(f"📊 SIGNAL: {symbol} | Action: {action} | Confidence: {confidence}/100 | Score: {score} | Reasons: {reasons}")
+        
+        # === UPDATE UI SIGNAL CACHE ===
+        # Store latest signal for UI display (even HOLD signals)
+        self.latest_signals[symbol] = {
+            "action": action,
+            "confidence": confidence,
+            "score": score,
+            "reasons": reasons,
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        # === SAVE SIGNAL TO DATABASE (Audit Trail) ===
+        # Store every signal in database for analysis and debugging
+        try:
+            import json
+            signal_record = SignalHistory(
+                timestamp=datetime.now(),
+                symbol=symbol,
+                action=action,
+                confidence=confidence,
+                score=score,
+                ignition_score=reasons.get('ignition', {}).get('ignition_score', 0) if isinstance(reasons.get('ignition'), dict) else 0,
+                reasons=json.dumps(reasons, default=str)  # Convert dict to JSON string
+            )
+            db.session.add(signal_record)
+            db.session.commit()
+            logger.debug(f"💾 Signal saved to database: {symbol} {action}")
+        except Exception as e:
+            logger.error(f"❌ Failed to save signal to database: {e}")
+            db.session.rollback()
         
         if action == 'HOLD':
             # Signal generated but no action - still logged
@@ -370,6 +430,30 @@ class LiveTradingEngine:
             # Below threshold but STILL LOGGED (not silent)
             logger.info(f"⛔ SIGNAL SKIPPED: {action} {symbol} | Confidence {confidence}/100 below threshold ({Config.MIN_CONFIDENCE_THRESHOLD})")
             logger.info(f"   Reasons: {reasons}")
+            
+            # === LOG SKIPPED TRADE (Phase 8) ===
+            try:
+                import json
+                skipped_signal = SignalHistory(
+                    timestamp=datetime.now(),
+                    symbol=symbol,
+                    action='SKIPPED',
+                    confidence=confidence,
+                    score=score,
+                    ignition_score=reasons.get('ignition', {}).get('ignition_score', 0) if isinstance(reasons.get('ignition'), dict) else 0,
+                    reasons=json.dumps({
+                        **reasons,
+                        'skip_reason': f'Confidence {confidence} < threshold {Config.MIN_CONFIDENCE_THRESHOLD}',
+                        'original_action': action
+                    }, default=str)
+                )
+                db.session.add(skipped_signal)
+                db.session.commit()
+                logger.debug(f"💾 Skipped signal logged: {symbol} {action} (low confidence)")
+            except Exception as e:
+                logger.error(f"❌ Failed to log skipped signal: {e}")
+                db.session.rollback()
+            
             return
         
         # === STEP 5.5: MAX_TRADES_PER_DAY Check ===
@@ -400,7 +484,7 @@ class LiveTradingEngine:
         # === STEP 6: Instrument Selection ===
         expiry = self.ws_price_service.instrument_resolver.get_current_expiry(symbol)
         strike = self.strategy.get_atm_strike(current_futures_price, Config.INSTRUMENTS[symbol]['strike_step'])
-        opt_type = 'CE' if action == 'BUY' else 'PE'
+        opt_type = 'CE' if action == 'CALL' else 'PE'
         
         logger.info(f"🔍 Resolving Option: {symbol} {expiry} Strike={strike} Type={opt_type}")
         
@@ -443,7 +527,54 @@ class LiveTradingEngine:
         
         logger.info(f"💰 Option LTP: {opt_ltp} for token {token}")
 
-        # === STEP 7: Position Sizing (Confidence-based) ===
+        # === STEP 7: Position Sizing (Structural SL-based) ===
+        # Calculate structural stop loss from ignition candle
+        if action == 'CALL':
+            structure_sl = reasons.get('ignition_candle_low', 0)
+        else:  # PUT
+            structure_sl = reasons.get('ignition_candle_high', 0)
+        
+        # CRITICAL SAFETY CHECK: Prevent trades with invalid structural SL
+        if structure_sl <= 0:
+            logger.error(f"❌ Invalid structure SL detected: {structure_sl}. Skipping trade for safety.")
+            logger.error(f"   Reasons dict: {reasons}")
+            
+            # === LOG SKIPPED TRADE (Phase 8 - Invalid Structure SL) ===
+            try:
+                import json
+                skipped_signal = SignalHistory(
+                    timestamp=datetime.now(),
+                    symbol=symbol,
+                    action='SKIPPED',
+                    confidence=confidence,
+                    score=score,
+                    ignition_score=reasons.get('ignition', {}).get('ignition_score', 0) if isinstance(reasons.get('ignition'), dict) else 0,
+                    reasons=json.dumps({
+                        **reasons,
+                        'skip_reason': f'Invalid Structure SL: {structure_sl}',
+                        'original_action': action
+                    }, default=str)
+                )
+                db.session.add(skipped_signal)
+                db.session.commit()
+                logger.debug(f"💾 Skipped signal logged: {symbol} {action} (invalid structure SL)")
+            except Exception as e:
+                logger.error(f"❌ Failed to log skipped signal: {e}")
+                db.session.rollback()
+                
+            return
+        
+        # Calculate underlying risk (distance from current price to structural SL)
+        underlying_risk = abs(current_futures_price - structure_sl)
+        
+        # Estimate premium risk (60% correlation with underlying movement)
+        premium_risk = underlying_risk * 0.6
+        
+        # Calculate SL price for option premium
+        sl_price = max(opt_ltp - premium_risk, opt_ltp * 0.85)  # Floor at 15% to prevent over-leverage
+        
+        logger.info(f"📊 Risk Calculation: Underlying={current_futures_price}, Structure_SL={structure_sl}, Underlying_Risk={underlying_risk:.2f}, Premium_Risk={premium_risk:.2f}, SL_Price={sl_price:.2f}")
+        
         # Map confidence to risk percentage
         if confidence >= 75:
             risk_pct = 2.0  # High confidence
@@ -455,7 +586,7 @@ class LiveTradingEngine:
         qty = self.risk_manager.calculate_position_size(
             account_balance=100000,
             entry_price=opt_ltp,
-            sl_price=opt_ltp * 0.9,
+            sl_price=sl_price,  # Structural SL-based
             lot_size=Config.INSTRUMENTS[symbol]['lot_size'],
             risk_pct=risk_pct
         )
@@ -480,10 +611,22 @@ class LiveTradingEngine:
             # CRITICAL FIX: Use actual Entry Price for SL/Target, not LTP
             entry_ref = trade.entry_price if trade.entry_price and trade.entry_price > 0 else opt_ltp
             
-            trade.stop_loss = entry_ref * 0.90  # 10% SL
+            trade.stop_loss = sl_price  # Structural SL-based (calculated from ignition candle)
             risk = entry_ref - trade.stop_loss
             trade.target = entry_ref + (risk * 2)  # 1:2 RR
             trade.entry_reason = f"Conf:{confidence} Score:{score} | {reasons}"
+            
+            # === STRUCTURAL STOP LOSS ===
+            # Store ignition candle-based structural SL for underlying price exits
+            if action == 'CALL':
+                trade.option_type = 'CALL'
+                trade.structure_sl = reasons.get('ignition_candle_low', 0)
+            elif action == 'PUT':
+                trade.option_type = 'PUT'
+                trade.structure_sl = reasons.get('ignition_candle_high', 0)
+            
+            logger.info(f"🔒 Structure SL set at {trade.structure_sl} for {trade.option_type}")
+            
             db.session.commit()
             
             # === TELEGRAM NOTIFICATION (Only after DB success) ===

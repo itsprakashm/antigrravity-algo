@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import logging
 from datetime import datetime
+from ignition_engine import IgnitionEngine
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +16,8 @@ class StrategyEngine:
     """
     
     def __init__(self):
-        pass
+        # Initialize Ignition Engine for volatility blast detection
+        self.ignition = IgnitionEngine()
 
     def calculate_atr(self, df, period=14):
         high = df['high']
@@ -250,16 +252,53 @@ class StrategyEngine:
             # 7. Derive Confidence from Score (NUMERIC 0-100)
             confidence = score  # Direct mapping
             
-            # 8. Final Action Decision
-            if score < 30:
+            # 8. IGNITION ENGINE - Volatility Blast Detection
+            # Compute ignition score before final decision
+            ignition_result = self.ignition.compute_ignition_score(df_5m)
+            reasons['ignition'] = ignition_result  # Add to reasons for debugging
+            
+            # 9. Final Action Decision with IGNITION GATE + DIRECTION ALIGNMENT
+            # Entry requires ALL THREE:
+            # - MQS Score >= 55 (strategy confidence)
+            # - Ignition Score >= 60 (volatility blast detected)
+            # - Direction Alignment (MQS and Ignition agree)
+            
+            # Keep MQS direction from trend analysis
+            mqs_direction = direction  # BUY or SELL from trend
+            
+            # Get ignition direction and map to BUY/SELL
+            ignition_dir = ignition_result['direction']  # CALL or PUT
+            
+            # Map ignition direction: CALL -> BUY, PUT -> SELL
+            mapped_ignition_dir = 'BUY' if ignition_dir == 'CALL' else 'SELL'
+            
+            # Check direction alignment
+            direction_aligned = (mqs_direction == mapped_ignition_dir)
+            reasons['direction_alignment'] = direction_aligned
+            reasons['mqs_direction'] = mqs_direction
+            reasons['ignition_direction'] = ignition_dir
+            reasons['mapped_ignition_direction'] = mapped_ignition_dir
+            
+            if score < 55:
+                # MQS too low
                 action = 'HOLD'
-            elif score >= 75:
-                action = direction
-            elif score >= 50:
-                action = direction
+                reasons['block_reason'] = f'MQS score too low: {score}/100 (need 55+)'
+            elif ignition_result['ignition_score'] < 60:
+                # No volatility ignition detected
+                action = 'HOLD'
+                reasons['block_reason'] = f"Ignition too low: {ignition_result['ignition_score']}/100 (need 60+)"
+            elif not direction_aligned:
+                # Directions don't match - conflicting signals
+                action = 'HOLD'
+                reasons['block_reason'] = f'Direction mismatch: MQS={mqs_direction}, Ignition={ignition_dir}'
             else:
-                # 30-49: Weak signal zone
-                action = 'HOLD'
+                # ALL conditions met - execute with ignition direction
+                action = ignition_dir  # Use CALL or PUT from ignition
+                reasons['direction_source'] = f'Ignition ({ignition_dir}) aligned with MQS ({mqs_direction})'
+                
+                # Store ignition candle high/low for structural stop loss
+                reasons['ignition_candle_high'] = float(df_5m.iloc[-1]['high'])
+                reasons['ignition_candle_low'] = float(df_5m.iloc[-1]['low'])
             
             return action, confidence, score, reasons
 
@@ -278,9 +317,16 @@ class StrategyEngine:
     def get_atm_strike(self, spot_price, step=50):
         return round(spot_price / step) * step
     
-    def check_exit_condition(self, position, current_price, current_time, time_exit_str="15:15"):
+    def check_exit_condition(self, position, current_price, current_time, time_exit_str="15:15", underlying_price=None):
         """
         DIRECTION-AWARE Exit Logic for LONG OPTIONS
+        
+        Exit Priority:
+        1. Time Exit (15:15)
+        2. Structural SL (underlying breaks ignition candle high/low)
+        3. Trailing Stop Loss (premium-based)
+        4. Hard Stop Loss (premium-based)
+        5. Target (premium-based)
         
         For CE (Call): Entry is BUY, profit when price goes UP
         For PE (Put): Entry is BUY, profit when price goes UP (premium increases when underlying falls)
@@ -288,6 +334,13 @@ class StrategyEngine:
         Both are LONG positions, so exit logic is consistent:
         - TSL/SL below current price (price falling triggers exit)
         - Target above current price (price rising hits target)
+        
+        Args:
+            position: dict with 'sl', 'target', 'trailing_sl', 'structure_sl', 'option_type'
+            current_price: Current option premium price
+            current_time: Current datetime
+            time_exit_str: Time exit string (default "15:15")
+            underlying_price: Current underlying futures/spot price (for structural SL)
         
         Returns: (should_exit, exit_price, reason)
         """
@@ -298,6 +351,8 @@ class StrategyEngine:
         sl = float(position.get('sl', 0))
         target = float(position.get('target', 0))
         tsl = float(position.get('trailing_sl', 0))
+        structure_sl = float(position.get('structure_sl', 0))
+        option_type = position.get('option_type', '').upper()  # CALL or PUT
         
         # 1. Time Exit
         try:
@@ -307,17 +362,31 @@ class StrategyEngine:
         except:
             pass
 
-        # 2. Trailing Stop (Highest Priority)
+        # 2. STRUCTURAL STOP LOSS (Highest Priority after time)
+        # Based on underlying price breaking ignition candle structure
+        if structure_sl > 0 and underlying_price and underlying_price > 0:
+            if option_type == 'CALL':
+                # For CALL: Exit if underlying breaks below ignition candle low
+                if underlying_price <= structure_sl:
+                    logger.info(f"🔻 STRUCTURAL SL HIT (CALL): Underlying {underlying_price} <= {structure_sl}")
+                    return True, current_price, "STRUCTURAL_SL_CALL"
+            elif option_type == 'PUT':
+                # For PUT: Exit if underlying breaks above ignition candle high
+                if underlying_price >= structure_sl:
+                    logger.info(f"🔺 STRUCTURAL SL HIT (PUT): Underlying {underlying_price} >= {structure_sl}")
+                    return True, current_price, "STRUCTURAL_SL_PUT"
+
+        # 3. Trailing Stop (Premium-based)
         # For LONG: Exit if price falls to or below TSL
         if tsl > 0 and current_price <= tsl:
             return True, tsl, "TRAILING_SL"
 
-        # 3. Hard Stop Loss
+        # 4. Hard Stop Loss (Premium-based)
         # For LONG: Exit if price falls to or below SL
         if sl > 0 and current_price <= sl:
             return True, sl, "HARD_SL"
 
-        # 4. Target
+        # 5. Target (Premium-based)
         # For LONG: Exit if price rises to or above Target
         if target > 0 and current_price >= target:
             return True, target, "TARGET"

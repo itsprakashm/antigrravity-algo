@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { FileText, Calendar, Download, TrendingUp, TrendingDown } from 'lucide-react';
+import { FileText, Calendar, Download, TrendingUp, TrendingDown, Activity, BarChart3, ChevronDown, ChevronUp } from 'lucide-react';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
@@ -9,20 +9,59 @@ function Reports() {
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
     const [trades, setTrades] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [signalStats, setSignalStats] = useState(null);
+    const [analytics, setAnalytics] = useState(null);
+    const [expandedRow, setExpandedRow] = useState(null);
+
+    const toggleRow = (id) => {
+        if (expandedRow === id) {
+            setExpandedRow(null);
+        } else {
+            setExpandedRow(id);
+        }
+    };
 
     useEffect(() => {
         fetchTrades();
+        fetchSignalStatistics();
+        fetchAnalytics();
+
+        // Auto-refresh for live P&L
+        const interval = setInterval(() => fetchTrades(true), 3000);
+        return () => clearInterval(interval);
     }, [selectedDate]);
 
-    const fetchTrades = async () => {
-        setLoading(true);
+    const fetchTrades = async (background = false) => {
+        if (!background) setLoading(true);
         try {
             const res = await axios.get(`${API_URL}/trades?date=${selectedDate}`);
             setTrades(res.data.trades || []);
         } catch (e) {
             console.error("Failed to fetch trades", e);
         }
-        setLoading(false);
+        if (!background) setLoading(false);
+    };
+
+    const fetchSignalStatistics = async () => {
+        try {
+            const res = await axios.get(`${API_URL}/api/signal-statistics`);
+            if (res.data.status === 'OK') {
+                setSignalStats(res.data.statistics);
+            }
+        } catch (e) {
+            console.error("Failed to fetch signal statistics", e);
+        }
+    };
+
+    const fetchAnalytics = async () => {
+        try {
+            const res = await axios.get(`${API_URL}/api/signal-analytics?days=7`);
+            if (res.data.status === 'OK') {
+                setAnalytics(res.data.analytics);
+            }
+        } catch (e) {
+            console.error("Failed to fetch analytics", e);
+        }
     };
 
     // Calculate statistics
@@ -77,7 +116,7 @@ function Reports() {
             return [
                 t.date || selectedDate,
                 buyTime,
-                t.symbol || t.trading_symbol || '-',
+                t.trading_symbol || t.symbol || '-',
                 t.entry || '-',
                 t.exit || '-',
                 t.reason || t.exit_reason || '-',
@@ -160,6 +199,96 @@ function Reports() {
                 />
             </div>
 
+            {/* Signal Statistics Section (NEW) */}
+            {signalStats && (
+                <div className="bg-gradient-to-r from-indigo-900/30 to-purple-900/30 border border-indigo-500/30 rounded-xl p-6">
+                    <h3 className="text-xl font-black text-white mb-4 flex items-center gap-2">
+                        <Activity className="text-indigo-400" size={24} />
+                        Signal Statistics (Today)
+                    </h3>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <StatCard label="Total Signals" value={signalStats.total_signals} color="blue" />
+                        <StatCard label="CALL Signals" value={signalStats.call_count} color="green" />
+                        <StatCard label="PUT Signals" value={signalStats.put_count} color="red" />
+                        <StatCard label="HOLD Signals" value={signalStats.hold_count} color="purple" />
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-4">
+                        <StatCard label="Skipped" value={signalStats.skipped_count} color="red" />
+                        <StatCard label="Low Confidence" value={signalStats.low_confidence_count} color="red" />
+                        <StatCard label="Actionable" value={signalStats.actionable_signals} color="green" />
+                    </div>
+                </div>
+            )}
+
+            {/* Analytics Section (NEW) */}
+            {analytics && (
+                <div className="bg-gradient-to-r from-cyan-900/30 to-blue-900/30 border border-cyan-500/30 rounded-xl p-6">
+                    <h3 className="text-xl font-black text-white mb-4 flex items-center gap-2">
+                        <BarChart3 className="text-cyan-400" size={24} />
+                        Analytics (Last 7 Days)
+                    </h3>
+
+                    {/* Signal Conversion */}
+                    <div className="mb-6">
+                        <h4 className="text-sm font-bold text-slate-400 mb-3">Signal Conversion Rate</h4>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <StatCard
+                                label="Total Signals"
+                                value={analytics.signal_conversion.total_signals}
+                                color="blue"
+                            />
+                            <StatCard
+                                label="Actionable"
+                                value={analytics.signal_conversion.actionable_signals}
+                                color="purple"
+                            />
+                            <StatCard
+                                label="Trades Taken"
+                                value={analytics.signal_conversion.trades_taken}
+                                color="green"
+                            />
+                            <StatCard
+                                label="Conversion %"
+                                value={`${analytics.signal_conversion.conversion_rate}%`}
+                                color="green"
+                            />
+                        </div>
+                    </div>
+
+                    {/* Confidence vs Win Rate */}
+                    <div className="mb-6">
+                        <h4 className="text-sm font-bold text-slate-400 mb-3">Confidence vs Win Rate</h4>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            {Object.entries(analytics.confidence_vs_winrate).map(([range, data]) => (
+                                <div key={range} className="bg-slate-800/50 border border-slate-700 rounded-xl p-4">
+                                    <div className="text-xs text-slate-500 font-bold uppercase mb-2">{range}</div>
+                                    <div className="text-2xl font-black text-cyan-400">{data.win_rate.toFixed(1)}%</div>
+                                    <div className="text-xs text-slate-500 mt-1">{data.total} trades</div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Ignition Score vs PnL */}
+                    <div>
+                        <h4 className="text-sm font-bold text-slate-400 mb-3">Ignition Score vs Average PnL</h4>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            {Object.entries(analytics.ignition_score_vs_pnl).map(([range, data]) => (
+                                <div key={range} className="bg-slate-800/50 border border-slate-700 rounded-xl p-4">
+                                    <div className="text-xs text-slate-500 font-bold uppercase mb-2">{range}</div>
+                                    <div className={`text-2xl font-black ${data.avg_pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                        ₹{data.avg_pnl.toFixed(0)}
+                                    </div>
+                                    <div className="text-xs text-slate-500 mt-1">
+                                        {data.count} trades • {data.win_rate.toFixed(0)}% win
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Additional Stats */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4">
@@ -197,10 +326,11 @@ function Reports() {
                     <table className="w-full text-left text-sm">
                         <thead className="bg-slate-900/70 text-slate-400 font-bold uppercase text-xs border-b border-slate-700">
                             <tr>
+                                <th className="px-6 py-4 w-10"></th>
                                 <th className="px-6 py-4">Time</th>
-                                <th className="px-6 py-4">Stock Name</th>
+                                <th className="px-6 py-4">Instrument</th>
                                 <th className="px-6 py-4">Buy At</th>
-                                <th className="px-6 py-4">Sell At</th>
+                                <th className="px-6 py-4">LTP / Exit</th>
                                 <th className="px-6 py-4">Reason</th>
                                 <th className="px-6 py-4">P&L</th>
                                 <th className="px-6 py-4">P&L %</th>
@@ -210,7 +340,7 @@ function Reports() {
                         <tbody className="divide-y divide-slate-700/50">
                             {loading ? (
                                 <tr>
-                                    <td colSpan="8" className="px-6 py-12 text-center text-slate-500">
+                                    <td colSpan="9" className="px-6 py-12 text-center text-slate-500">
                                         <div className="flex items-center justify-center gap-2">
                                             <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-400"></div>
                                             <span>Loading trades...</span>
@@ -219,7 +349,7 @@ function Reports() {
                                 </tr>
                             ) : trades.length === 0 ? (
                                 <tr>
-                                    <td colSpan="8" className="px-6 py-12 text-center">
+                                    <td colSpan="9" className="px-6 py-12 text-center">
                                         <FileText className="mx-auto mb-3 text-slate-600" size={48} />
                                         <div className="text-slate-500 font-bold">No trades found for {selectedDate}</div>
                                         <div className="text-xs text-slate-600 mt-1">Select a different date to view trades</div>
@@ -231,29 +361,74 @@ function Reports() {
                                     const pnlPct = t.entry && t.exit ? ((t.exit - t.entry) / t.entry * 100) : 0;
                                     const buyTime = t.time ? new Date(t.time).toLocaleTimeString() : '-';
 
+
+                                    const isExpanded = expandedRow === (t.id || idx);
+                                    const lotSize = t.lot_size || 0;
+                                    const lots = lotSize > 0 ? (t.quantity / lotSize).toFixed(0) : '-';
+                                    const fundsUsed = (t.entry * t.quantity).toFixed(2);
+
                                     return (
-                                        <tr key={t.id || idx} className="hover:bg-slate-700/30 transition text-slate-300">
-                                            <td className="px-6 py-4 font-mono text-xs">{buyTime}</td>
-                                            <td className="px-6 py-4 font-bold text-white">{t.symbol || t.trading_symbol || '-'}</td>
-                                            <td className="px-6 py-4 font-mono">₹{t.entry || '-'}</td>
-                                            <td className="px-6 py-4 font-mono">₹{t.exit || '-'}</td>
-                                            <td className="px-6 py-4 text-xs">{t.reason || t.exit_reason || '-'}</td>
-                                            <td className={`px-6 py-4 font-mono font-bold ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                                {pnl >= 0 ? '+' : ''}₹{pnl.toFixed(2)}
-                                            </td>
-                                            <td className={`px-6 py-4 font-mono font-bold ${pnlPct >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                                {pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <span className={`px-2 py-1 rounded-lg text-xs font-bold ${t.status === 'CLOSED'
-                                                    ? 'bg-slate-700 text-slate-300'
-                                                    : 'bg-blue-500/20 text-blue-400 border border-blue-500/50'
-                                                    }`}>
-                                                    {t.status || 'UNKNOWN'}
-                                                </span>
-                                            </td>
-                                        </tr>
+                                        <React.Fragment key={t.id || idx}>
+                                            <tr
+                                                className={`hover:bg-slate-700/30 transition text-slate-300 cursor-pointer ${isExpanded ? 'bg-slate-800/80' : ''}`}
+                                                onClick={() => toggleRow(t.id || idx)}
+                                            >
+                                                <td className="px-6 py-4">
+                                                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                                </td>
+                                                <td className="px-6 py-4 font-mono text-xs">{buyTime}</td>
+                                                <td className="px-6 py-4 font-bold text-white">{t.trading_symbol || t.symbol || '-'}</td>
+                                                <td className="px-6 py-4 font-mono">₹{t.entry || '-'}</td>
+                                                <td className="px-6 py-4 font-mono">
+                                                    {t.status === 'OPEN' && <span className="animate-pulse mr-1 text-[10px]">🟢</span>}
+                                                    ₹{t.current_ltp || t.exit || '-'}
+                                                </td>
+                                                <td className="px-6 py-4 text-xs truncate max-w-[150px]">{t.reason || t.exit_reason || '-'}</td>
+                                                <td className={`px-6 py-4 font-mono font-bold ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                                    {pnl >= 0 ? '+' : ''}₹{pnl.toFixed(2)}
+                                                </td>
+                                                <td className={`px-6 py-4 font-mono font-bold ${pnlPct >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                                    {pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <span className={`px-2 py-1 rounded-lg text-xs font-bold ${t.status === 'CLOSED'
+                                                        ? 'bg-slate-700 text-slate-300'
+                                                        : 'bg-blue-500/20 text-blue-400 border border-blue-500/50'
+                                                        }`}>
+                                                        {t.status || 'UNKNOWN'}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                            {isExpanded && (
+                                                <tr className="bg-slate-900/50 border-b border-slate-700/50">
+                                                    <td colSpan="9" className="p-4">
+                                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-slate-800/40 rounded-xl p-4 border border-slate-700/30">
+                                                            <div>
+                                                                <div className="text-xs text-slate-500 font-bold uppercase mb-1">Quantity Breakdown</div>
+                                                                <div className="flex items-center gap-2">
+                                                                    <div className="text-white font-mono font-bold">{t.quantity} Qty</div>
+                                                                    <div className="text-slate-500 text-xs">({lots} Lots × {lotSize})</div>
+                                                                </div>
+                                                            </div>
+                                                            <div>
+                                                                <div className="text-xs text-slate-500 font-bold uppercase mb-1">Funds Used</div>
+                                                                <div className="text-white font-mono font-bold">₹{fundsUsed}</div>
+                                                                <div className="text-slate-500 text-xs">Margin Deployed</div>
+                                                            </div>
+                                                            <div>
+                                                                <div className="text-xs text-slate-500 font-bold uppercase mb-1">Detailed Reason</div>
+                                                                <div className="text-slate-300 text-sm leading-relaxed">
+                                                                    {t.reasons || t.reason || t.exit_reason || 'No detailed reason available'}
+                                                                </div>
+                                                                <div className="text-xs text-slate-500 mt-1">Order ID: {t.id}</div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </React.Fragment>
                                     );
+
                                 })
                             )}
                         </tbody>

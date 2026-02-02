@@ -40,3 +40,4 @@ angel_tokens.json
 # Backend
 backend/.env
 *.md
+*.zip

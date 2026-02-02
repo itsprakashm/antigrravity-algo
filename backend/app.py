@@ -273,6 +273,292 @@ def force_ws_start():
     threading.Thread(target=ws_price_service.start, daemon=True).start()
     return jsonify({'status': 'Triggered'})
 
+
+@app.route('/api/signal-status', methods=['GET'])
+def get_signal_status():
+    """
+    Returns latest signal status for all instruments
+    Used by UI to display current signal analysis
+    """
+    try:
+        # Return latest signals from live_engine cache
+        return jsonify({
+            'status': 'OK',
+            'signals': live_engine.latest_signals,
+            'timestamp': datetime.now().isoformat()
+        }), 200
+    except Exception as e:
+        logger.error(f"Signal status error: {e}")
+        return jsonify({
+            'status': 'ERROR',
+            'error': str(e),
+            'signals': {}
+        }), 500
+
+@app.route('/api/latest-signals', methods=['GET'])
+def get_latest_signals():
+    """
+    Returns latest signal from database for each symbol
+    Fetches from SignalHistory table for persistent signal display
+    """
+    try:
+        from models import SignalHistory
+        from sqlalchemy import func
+        import json
+        
+        with app.app_context():
+            # Get latest signal for each symbol using subquery
+            subquery = db.session.query(
+                SignalHistory.symbol,
+                func.max(SignalHistory.timestamp).label('max_timestamp')
+            ).group_by(SignalHistory.symbol).subquery()
+            
+            latest_signals = db.session.query(SignalHistory).join(
+                subquery,
+                db.and_(
+                    SignalHistory.symbol == subquery.c.symbol,
+                    SignalHistory.timestamp == subquery.c.max_timestamp
+                )
+            ).all()
+            
+            # Format response
+            signals_dict = {}
+            for signal in latest_signals:
+                signals_dict[signal.symbol] = {
+                    'action': signal.action,
+                    'confidence': signal.confidence,
+                    'score': signal.score,
+                    'ignition_score': signal.ignition_score,
+                    'timestamp': signal.timestamp.isoformat(),
+                    'reasons': json.loads(signal.reasons) if signal.reasons else {}
+                }
+            
+            return jsonify({
+                'status': 'OK',
+                'signals': signals_dict,
+                'timestamp': datetime.now().isoformat()
+            }), 200
+            
+    except Exception as e:
+        logger.error(f"Latest signals error: {e}", exc_info=True)
+        return jsonify({
+            'status': 'ERROR',
+            'error': str(e),
+            'signals': {}
+        }), 500
+
+@app.route('/api/signal-statistics', methods=['GET'])
+def get_signal_statistics():
+    """
+    Phase 5: Signal Statistics for Reports
+    Returns total signals today, CALL/PUT/HOLD counts, skipped signals
+    """
+    try:
+        from models import SignalHistory
+        from sqlalchemy import func
+        from datetime import date
+        
+        with app.app_context():
+            today = date.today()
+            
+            # Total signals today
+            total_signals = db.session.query(SignalHistory).filter(
+                func.date(SignalHistory.timestamp) == today
+            ).count()
+            
+            # Count by action type
+            action_counts = db.session.query(
+                SignalHistory.action,
+                func.count(SignalHistory.id).label('count')
+            ).filter(
+                func.date(SignalHistory.timestamp) == today
+            ).group_by(SignalHistory.action).all()
+            
+            # Convert to dict
+            counts = {'CALL': 0, 'PUT': 0, 'HOLD': 0, 'SKIPPED': 0}
+            for action, count in action_counts:
+                counts[action] = count
+            
+            # Signals with low confidence (< 55)
+            low_confidence_signals = db.session.query(SignalHistory).filter(
+                func.date(SignalHistory.timestamp) == today,
+                SignalHistory.confidence < 55
+            ).count()
+            
+            return jsonify({
+                'status': 'OK',
+                'date': today.isoformat(),
+                'statistics': {
+                    'total_signals': total_signals,
+                    'call_count': counts['CALL'],
+                    'put_count': counts['PUT'],
+                    'hold_count': counts['HOLD'],
+                    'skipped_count': counts['SKIPPED'],
+                    'low_confidence_count': low_confidence_signals,
+                    'actionable_signals': counts['CALL'] + counts['PUT']
+                }
+            }), 200
+            
+    except Exception as e:
+        logger.error(f"Signal statistics error: {e}", exc_info=True)
+        return jsonify({
+            'status': 'ERROR',
+            'error': str(e)
+        }), 500
+
+@app.route('/api/signal-analytics', methods=['GET'])
+def get_signal_analytics():
+    """
+    Phase 6: Analytics Layer
+    Returns:
+    1. Ignition score vs PnL correlation
+    2. Confidence vs win rate
+    3. Signals generated vs trades taken
+    """
+    try:
+        from models import SignalHistory, TradeInfo
+        from sqlalchemy import func
+        from datetime import date, timedelta
+        import json
+        
+        with app.app_context():
+            # Get date range (default: last 7 days)
+            days = int(request.args.get('days', 7))
+            start_date = date.today() - timedelta(days=days)
+            
+            # 1. Ignition Score vs PnL
+            # Join signals with trades to correlate ignition score with PnL
+            ignition_pnl = db.session.query(
+                SignalHistory.ignition_score,
+                TradeInfo.pnl,
+                TradeInfo.status
+            ).join(
+                TradeInfo,
+                db.and_(
+                    SignalHistory.symbol == TradeInfo.symbol,
+                    func.date(SignalHistory.timestamp) == TradeInfo.date
+                )
+            ).filter(
+                TradeInfo.status == 'CLOSED',
+                TradeInfo.pnl.isnot(None),
+                func.date(SignalHistory.timestamp) >= start_date
+            ).all()
+            
+            # Calculate average PnL by ignition score ranges
+            ignition_ranges = {
+                '0-60': {'total_pnl': 0, 'count': 0, 'wins': 0},
+                '60-75': {'total_pnl': 0, 'count': 0, 'wins': 0},
+                '75-85': {'total_pnl': 0, 'count': 0, 'wins': 0},
+                '85-100': {'total_pnl': 0, 'count': 0, 'wins': 0}
+            }
+            
+            for score, pnl, status in ignition_pnl:
+                if score < 60:
+                    key = '0-60'
+                elif score < 75:
+                    key = '60-75'
+                elif score < 85:
+                    key = '75-85'
+                else:
+                    key = '85-100'
+                
+                ignition_ranges[key]['total_pnl'] += pnl
+                ignition_ranges[key]['count'] += 1
+                if pnl > 0:
+                    ignition_ranges[key]['wins'] += 1
+            
+            # Calculate averages
+            for key in ignition_ranges:
+                if ignition_ranges[key]['count'] > 0:
+                    ignition_ranges[key]['avg_pnl'] = ignition_ranges[key]['total_pnl'] / ignition_ranges[key]['count']
+                    ignition_ranges[key]['win_rate'] = (ignition_ranges[key]['wins'] / ignition_ranges[key]['count']) * 100
+                else:
+                    ignition_ranges[key]['avg_pnl'] = 0
+                    ignition_ranges[key]['win_rate'] = 0
+            
+            # 2. Confidence vs Win Rate
+            confidence_winrate = db.session.query(
+                SignalHistory.confidence,
+                TradeInfo.pnl
+            ).join(
+                TradeInfo,
+                db.and_(
+                    SignalHistory.symbol == TradeInfo.symbol,
+                    func.date(SignalHistory.timestamp) == TradeInfo.date
+                )
+            ).filter(
+                TradeInfo.status == 'CLOSED',
+                TradeInfo.pnl.isnot(None),
+                func.date(SignalHistory.timestamp) >= start_date
+            ).all()
+            
+            # Group by confidence ranges
+            confidence_ranges = {
+                '45-55': {'wins': 0, 'total': 0},
+                '55-65': {'wins': 0, 'total': 0},
+                '65-75': {'wins': 0, 'total': 0},
+                '75+': {'wins': 0, 'total': 0}
+            }
+            
+            for conf, pnl in confidence_winrate:
+                if conf < 55:
+                    key = '45-55'
+                elif conf < 65:
+                    key = '55-65'
+                elif conf < 75:
+                    key = '65-75'
+                else:
+                    key = '75+'
+                
+                confidence_ranges[key]['total'] += 1
+                if pnl > 0:
+                    confidence_ranges[key]['wins'] += 1
+            
+            # Calculate win rates
+            for key in confidence_ranges:
+                if confidence_ranges[key]['total'] > 0:
+                    confidence_ranges[key]['win_rate'] = (confidence_ranges[key]['wins'] / confidence_ranges[key]['total']) * 100
+                else:
+                    confidence_ranges[key]['win_rate'] = 0
+            
+            # 3. Signals Generated vs Trades Taken
+            total_signals = db.session.query(SignalHistory).filter(
+                func.date(SignalHistory.timestamp) >= start_date
+            ).count()
+            
+            actionable_signals = db.session.query(SignalHistory).filter(
+                func.date(SignalHistory.timestamp) >= start_date,
+                SignalHistory.action.in_(['CALL', 'PUT'])
+            ).count()
+            
+            trades_taken = db.session.query(TradeInfo).filter(
+                TradeInfo.date >= start_date
+            ).count()
+            
+            conversion_rate = (trades_taken / actionable_signals * 100) if actionable_signals > 0 else 0
+            
+            return jsonify({
+                'status': 'OK',
+                'period': f'Last {days} days',
+                'analytics': {
+                    'ignition_score_vs_pnl': ignition_ranges,
+                    'confidence_vs_winrate': confidence_ranges,
+                    'signal_conversion': {
+                        'total_signals': total_signals,
+                        'actionable_signals': actionable_signals,
+                        'trades_taken': trades_taken,
+                        'conversion_rate': round(conversion_rate, 2)
+                    }
+                }
+            }), 200
+            
+    except Exception as e:
+        logger.error(f"Signal analytics error: {e}", exc_info=True)
+        return jsonify({
+            'status': 'ERROR',
+            'error': str(e)
+        }), 500
+
 @app.route('/set-mode', methods=['POST'])
 def set_trading_mode():
     """
@@ -1018,74 +1304,107 @@ def set_mode():
 
 @app.route('/trades', methods=['GET'])
 def get_trades():
-    date_filter = request.args.get('date') # YYYY-MM-DD
-    
-    query = TradeInfo.query
-    if date_filter:
+    try:
+        date_filter = request.args.get('date') # YYYY-MM-DD
+        
+        # Use simple date validation
         try:
-            target_date = datetime.strptime(date_filter, "%Y-%m-%d").date()
-            query = query.filter(TradeInfo.date == target_date)
+            if date_filter:
+                target_date = datetime.strptime(date_filter, "%Y-%m-%d").date()
+            else:
+                target_date = None
         except ValueError:
-            pass
-            
-    trades = query.order_by(TradeInfo.timestamp.desc()).all()
-    
-    # Calculate summary statistics
-    total_trades = len(trades)
-    winning_trades = sum(1 for t in trades if t.pnl and t.pnl > 0)
-    losing_trades = sum(1 for t in trades if t.pnl and t.pnl < 0)
-    total_pnl = sum(t.pnl for t in trades if t.pnl)
-    win_rate = (winning_trades / total_trades * 100) if total_trades > 0 else 0
-    
-    result = []
-    for t in trades:
-        # Calculate P&L percentage
-        pnl_pct = 0
-        if t.entry_price and t.exit_price and t.entry_price > 0:
-            pnl_pct = ((t.exit_price - t.entry_price) / t.entry_price) * 100
-        
-        # Format entry and exit times
-        entry_time = t.timestamp.strftime('%H:%M:%S') if t.timestamp else 'N/A'
-        exit_time = 'N/A'
-        if t.exit_reason and t.timestamp:
-            # If we have exit data, estimate exit time (you may have a separate field)
-            exit_time = t.timestamp.strftime('%H:%M:%S')
-        
-        result.append({
-            'id': t.id,
-            'date': t.date.isoformat() if t.date else None,
-            'time': t.timestamp.isoformat() if t.timestamp else None,
-            'entry_time': entry_time,
-            'exit_time': exit_time,
-            'symbol': t.symbol or 'UNKNOWN',
-            'trading_symbol': t.trading_symbol,
-            'side': t.side,
-            'entry': t.entry_price,
-            'exit': t.exit_price,
-            'entry_price': t.entry_price,  # Add for frontend compatibility
-            'exit_price': t.exit_price,    # Add for frontend compatibility
-            'pnl': t.pnl,
-            'pnl_pct': round(pnl_pct, 2),
-            'status': t.status,
-            'reason': t.exit_reason or t.entry_reason or 'N/A',
-            'entry_reason': t.entry_reason,
-            'exit_reason': t.exit_reason,
-            'quantity': t.quantity,
-            'stop_loss': t.stop_loss,
-            'target': t.target
-        })
-    
-    return jsonify({
-        'trades': result,
-        'summary': {
-            'total_trades': total_trades,
-            'winning_trades': winning_trades,
-            'losing_trades': losing_trades,
-            'net_pnl': round(total_pnl, 2),
-            'win_rate': round(win_rate, 2)
-        }
-    })
+            target_date = None
 
+        # Query TradeInfo with optional join on InstrumentMaster for details
+        # We use outerjoin because historical tokens might missing from master if cleaned up
+        query = db.session.query(TradeInfo, InstrumentMaster).outerjoin(
+            InstrumentMaster, 
+            TradeInfo.instrument_token == InstrumentMaster.token
+        )
+        
+        if target_date:
+            query = query.filter(TradeInfo.date == target_date)
+            
+        # Order by latest first
+        trades_data = query.order_by(TradeInfo.timestamp.desc()).all()
+        
+        result = []
+        for trade, instrument in trades_data:
+            # Parse stats
+            pnl_pct = 0
+            if trade.entry_price and trade.entry_price > 0 and trade.exit_price:
+                pnl_pct = ((trade.exit_price - trade.entry_price) / trade.entry_price) * 100
+                
+            # Resolve details from InstrumentMaster if available, else try to parse or default
+            strike = instrument.strike if instrument else None
+            option_type = instrument.instrument_type if instrument else None
+            expiry = instrument.expiry.isoformat() if (instrument and instrument.expiry) else None
+            
+            # Fallback parsing from trading_symbol if InstrumentMaster lookup failed
+            if not strike and trade.trading_symbol:
+                # Basic inference: Last 2 chars are usually CE/PE
+                if trade.trading_symbol.endswith('CE'):
+                    option_type = 'CE'
+                elif trade.trading_symbol.endswith('PE'):
+                    option_type = 'PE'
+            
+            # === LIVE P&L UPDATE FOR OPEN TRADES ===
+            current_ltp = trade.exit_price if trade.exit_price else 0.0
+            live_pnl = trade.pnl if trade.pnl is not None else 0.0
+            status = trade.status
+            
+            if trade.status == 'OPEN' and 'live_engine' in globals():
+                try:
+                    # Fetch real-time price from websocket service
+                    ltp = live_engine.ws_price_service.get_price(trade.instrument_token)
+                    if ltp and ltp > 0:
+                        current_ltp = ltp
+                        live_pnl = (ltp - trade.entry_price) * trade.quantity
+                        if trade.entry_price > 0:
+                            pnl_pct = ((ltp - trade.entry_price) / trade.entry_price) * 100
+                except Exception as e:
+                    # Log but continue (don't break report just for one price fail)
+                    # logger.debug(f"Live price fetch failed for {trade.trading_symbol}: {e}") 
+                    pass
+
+            result.append({
+                # Real DB fields
+                'id': trade.id,
+                'date': trade.date.isoformat() if trade.date else None,
+                'time': trade.timestamp.isoformat() if trade.timestamp else None,
+                'trading_symbol': trade.trading_symbol,
+                'symbol': trade.symbol,
+                'entry_price': trade.entry_price,
+                'exit_price': current_ltp,  # Show current LTP as exit price for open trades
+                'current_ltp': current_ltp, # Explicit field
+                'pnl': live_pnl,            # Show live PnL
+                'live_pnl': live_pnl,       # Explicit field
+                'pnl_pct': round(pnl_pct, 2),
+                'quantity': trade.quantity,
+                'status': status,
+                
+                # Enriched fields
+                'option_type': option_type,
+                'strike': strike,
+                'expiry': expiry,
+                'lot_size': instrument.lot_size if instrument else 0, # Added for Lot calculation
+                'reasons': trade.exit_reason or trade.entry_reason or 'N/A',
+                
+                # Compatibility fields (keeping for frontend safety)
+                'side': trade.side,
+                'entry': trade.entry_price,
+                'exit': trade.exit_price,
+                'entry_time': trade.timestamp.strftime('%H:%M:%S') if trade.timestamp else 'N/A',
+                'exit_time': trade.exit_time.strftime('%H:%M:%S') if trade.exit_time else 'N/A',
+                'reason': trade.exit_reason or trade.entry_reason or 'N/A'
+            })
+            
+        return jsonify({'trades': result, 'count': len(result)})
+        
+    except Exception as e:
+        logger.error(f"Error fetching trades: {e}", exc_info=True)
+        return jsonify({'status': 'ERROR', 'error': str(e)}), 500
 
 @app.route('/download-report', methods=['GET'])
 def download_report():

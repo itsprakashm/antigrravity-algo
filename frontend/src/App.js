@@ -243,6 +243,49 @@ function App() {
         return () => clearInterval(interval);
     }, [isOnline]);
 
+    // Fetch Latest Signals from Database (NEW)
+    useEffect(() => {
+        const fetchLatestSignals = async () => {
+            if (!isOnline) return;
+
+            try {
+                const res = await axios.get(`${API_URL}/api/latest-signals`);
+                if (res.data.status === 'OK' && res.data.signals) {
+                    // Transform database signals to match SignalStream format
+                    const transformedSignals = {};
+
+                    Object.entries(res.data.signals).forEach(([symbol, signal]) => {
+                        transformedSignals[symbol] = {
+                            verdict: {
+                                action: signal.action,
+                                confidence: signal.confidence,
+                                score: signal.score,
+                                primary_reason: `Ignition Score: ${signal.ignition_score || 0}/100`,
+                                passed_conditions: []
+                            },
+                            current_price: 0, // Not needed for signal display
+                            timestamp: signal.timestamp
+                        };
+                    });
+
+                    setSignalAnalysis(prev => ({
+                        NIFTY: transformedSignals.NIFTY || prev.NIFTY,
+                        BANKNIFTY: transformedSignals.BANKNIFTY || prev.BANKNIFTY
+                    }));
+
+                    setLoading(prev => ({ ...prev, signals: false }));
+                }
+            } catch (e) {
+                console.warn("Latest signals fetch warning", e);
+                setLoading(prev => ({ ...prev, signals: false }));
+            }
+        };
+
+        fetchLatestSignals();
+        const interval = setInterval(fetchLatestSignals, 5000); // Fetch every 5 seconds
+        return () => clearInterval(interval);
+    }, [isOnline]);
+
     // Fetch Market Analysis
     useEffect(() => {
         const fetchMarketAnalysis = async () => {
