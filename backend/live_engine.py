@@ -5,7 +5,14 @@ from datetime import datetime, timedelta
 import pandas as pd
 from models import db, TradeInfo
 from config import Config
-from notifications import send_entry_alert, send_exit_alert, send_eod_report, send_telegram_message
+from notifications import (
+    send_entry_alert,
+    send_exit_alert,
+    send_eod_report,
+    send_telegram_message,
+    send_signal_alert,
+    send_target_revision_alert,
+)
 from emergency_stop import kill_switch
 from risk_manager import RiskManager
 from performance_tracker import PerformanceTracker
@@ -41,6 +48,7 @@ class LiveTradingEngine:
         
         # EOD Report flag
         self.eod_report_sent = None
+        self.revised_target_alerts = {}
 
     def start(self):
         self.running = True
@@ -180,9 +188,33 @@ class LiveTradingEngine:
             'trailing_sl': trade.trailing_sl
         }, ltp)
         
-        if new_tsl > trade.trailing_sl:
+        current_tsl = trade.trailing_sl if trade.trailing_sl is not None else (trade.stop_loss or 0)
+        if new_tsl > current_tsl:
             trade.trailing_sl = new_tsl
             db.session.commit()
+
+        # 2.5 Dynamic target revision when momentum reverses after profit run
+        # If price retraces near trailing SL and target is still far, tighten target.
+        if trade.target and trade.trailing_sl and trade.target > 0:
+            near_trailing_sl = ltp <= (trade.trailing_sl * 1.02)
+            target_far = trade.target > (ltp * 1.03)
+            if near_trailing_sl and target_far:
+                old_target = trade.target
+                revised_target = max(ltp * 1.005, trade.trailing_sl * 1.01)
+                if revised_target < old_target:
+                    trade.target = revised_target
+                    db.session.commit()
+
+                    last_alert_target = self.revised_target_alerts.get(trade.id)
+                    if last_alert_target != round(revised_target, 2):
+                        send_target_revision_alert(
+                            trade,
+                            old_target=old_target,
+                            new_target=revised_target,
+                            ltp=ltp,
+                            trigger_reason="Price reversed near trailing SL; target tightened to protect gains"
+                        )
+                        self.revised_target_alerts[trade.id] = round(revised_target, 2)
 
         # 3. Check Exit
         position_dict = {
@@ -237,6 +269,7 @@ class LiveTradingEngine:
         symbol_open_count = TradeInfo.query.filter(
             TradeInfo.symbol == symbol,
             TradeInfo.status == 'OPEN',
+            TradeInfo.date == now.date(),
             TradeInfo.is_paper == self.execution.is_paper
         ).count()
         
@@ -462,6 +495,23 @@ class LiveTradingEngine:
         
         # === STEP 8: Execution ===
         trading_symbol = self.ws_price_service.instrument_resolver.get_trading_symbol_from_token(token)
+        if not trading_symbol:
+            logger.error(f"❌ Cannot execute trade: trading symbol missing for token {token}")
+            return
+
+        planned_sl = opt_ltp * 0.90
+        planned_target = opt_ltp + ((opt_ltp - planned_sl) * 2)
+        send_signal_alert(
+            symbol=trading_symbol,
+            action=action,
+            confidence=confidence,
+            ltp=opt_ltp,
+            target=planned_target,
+            sl=planned_sl,
+            reasons=reasons,
+            is_paper=self.execution.is_paper,
+        )
+
         logger.info(f"⚡ EXECUTING {action}: {symbol} {opt_type} @ {strike} | Symbol: {trading_symbol} | Qty: {qty} | Conf: {confidence}/100")
         
         trade = self.execution.place_order(

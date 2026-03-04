@@ -38,7 +38,7 @@ function App() {
     const [vixData, setVixData] = useState(null);
     const [pcrData, setPcrData] = useState({ NIFTY: null, BANKNIFTY: null });
     const [signalAnalysis, setSignalAnalysis] = useState({ NIFTY: null, BANKNIFTY: null });
-    const [systemHealth, setSystemHealth] = useState({ mode: 'PAPER', ws_connected: false, backend_connected: false });
+    const [systemHealth, setSystemHealth] = useState({ mode: 'PAPER', ws_connected: false, backend_connected: false, force_paper_mode: false });
     const [userProfile, setUserProfile] = useState(null);
     const [lastHeartbeat, setLastHeartbeat] = useState(Date.now());
     const [globalError, setGlobalError] = useState(null);
@@ -159,7 +159,8 @@ function App() {
                 setSystemHealth(prev => ({
                     ...prev,
                     mode: res.data.mode,
-                    ws_connected: res.data.ws_connected
+                    ws_connected: res.data.ws_connected,
+                    force_paper_mode: !!res.data.force_paper_mode
                 }));
                 if (globalError === "Cannot connect to trading engine.") setGlobalError(null);
             } catch (e) {
@@ -293,10 +294,10 @@ function App() {
 
     const handleModeChange = async (newMode) => {
         try {
-            await axios.post(`${API_URL}/set-mode`, { mode: newMode });
-            setSystemHealth(prev => ({ ...prev, mode: newMode }));
+            const res = await axios.post(`${API_URL}/set-mode`, { mode: newMode });
+            setSystemHealth(prev => ({ ...prev, mode: res.data.mode || newMode }));
         } catch (e) {
-            alert('Failed to change mode');
+            alert(e?.response?.data?.error || 'Failed to change mode');
         }
     };
 

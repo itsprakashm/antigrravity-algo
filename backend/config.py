@@ -28,6 +28,7 @@ class Config:
     MAX_LOSS_PER_DAY = float(os.getenv('MAX_LOSS_PER_DAY', '5000'))  # INR
     RISK_PER_TRADE = float(os.getenv('RISK_PER_TRADE', '4000'))  # INR
     MIN_CONFIDENCE_THRESHOLD = int(os.getenv('MIN_CONFIDENCE_THRESHOLD', '50'))  # 0-100, reads from .env
+    FORCE_PAPER_MODE = os.getenv('FORCE_PAPER_MODE', 'true').lower() == 'true'
     
     # Instruments
     INSTRUMENTS = {
