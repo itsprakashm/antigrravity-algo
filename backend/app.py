@@ -81,6 +81,9 @@ risk_manager = RiskManager()
 
 # Pass risk_manager to execution_manager for PnL cost calculation
 execution_manager = ExecutionManager(angel_auth, risk_manager)
+if Config.FORCE_PAPER_MODE:
+    execution_manager.set_mode('PAPER')
+    logger.warning("🧪 FORCE_PAPER_MODE enabled: live execution disabled")
 
 strategy_engine = StrategyEngine()
 data_loader = DataLoader(angel_auth)
@@ -261,7 +264,8 @@ def health():
     return jsonify({
         'status': 'ok', 
         'mode': 'PAPER' if execution_manager.is_paper else 'LIVE',
-        'ws_connected': ws_status
+        'ws_connected': ws_status,
+        'force_paper_mode': Config.FORCE_PAPER_MODE
     })
 
 @app.route('/force-ws-start', methods=['POST'])
@@ -286,8 +290,14 @@ def set_trading_mode():
         
         if mode not in ['PAPER', 'LIVE']:
             return jsonify({'status': 'ERROR', 'error': 'Invalid mode. Use PAPER or LIVE'}), 400
+
+        if Config.FORCE_PAPER_MODE and mode == 'LIVE':
+            return jsonify({
+                'status': 'ERROR',
+                'error': 'LIVE mode disabled by FORCE_PAPER_MODE'
+            }), 403
         
-        execution_manager.is_paper = (mode == 'PAPER')
+        execution_manager.set_mode(mode)
         logger.info(f"🔄 Trading mode switched to: {mode}")
         
         return jsonify({'status': 'OK', 'mode': mode}), 200
@@ -1009,13 +1019,6 @@ def run_backtest():
     api_logger.log_api_call('/backtest', 'POST', data, error_response, 400)
     return jsonify(error_response), 400
 
-@app.route('/set-mode', methods=['POST'])
-def set_mode():
-    data = request.json
-    mode = data.get('mode', 'PAPER')
-    execution_manager.set_mode(mode)
-    return jsonify({'success': True, 'mode': mode})
-
 @app.route('/trades', methods=['GET'])
 def get_trades():
     date_filter = request.args.get('date') # YYYY-MM-DD
@@ -1323,4 +1326,3 @@ if __name__ == '__main__':
     # === START FLASK APP ===
     logger.info("🚀 Application Starting on port 5000...")
     socketio.run(app, host='0.0.0.0', port=5000, allow_unsafe_werkzeug=True)
-

@@ -152,6 +152,8 @@ function ProfessionalHeader({ systemHealth, userProfile, onModeChange, onLogout,
                     <button
                         onClick={() => onModeChange('LIVE')}
                         className={`mode-btn ${systemHealth.mode === 'LIVE' ? 'active' : ''}`}
+                        disabled={systemHealth.force_paper_mode}
+                        title={systemHealth.force_paper_mode ? 'LIVE disabled: FORCE_PAPER_MODE is enabled on backend' : 'Switch to LIVE mode'}
                     >
                         <Zap size={14} />
                         Live

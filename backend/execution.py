@@ -28,6 +28,20 @@ class ExecutionManager:
         self.is_paper = (mode == 'PAPER')
         logger.info(f"Execution Mode set to: {mode}")
 
+    def _extract_order_id(self, response):
+        """Handle SmartAPI variations: string order id or response dict."""
+        if isinstance(response, str):
+            return response
+
+        if isinstance(response, dict):
+            data = response.get('data')
+            if isinstance(data, dict) and data.get('orderid'):
+                return data.get('orderid')
+            if response.get('orderid'):
+                return response.get('orderid')
+
+        return None
+
     def _execute_order_raw(self, symbol, token, side, quantity, price=0, product='INTRADAY'):
         """
         Internal method to place order with Angel One API.
@@ -64,9 +78,9 @@ class ExecutionManager:
             
             logger.info(f"📤 Placing Order: {side} {symbol} Qty={quantity}")
             response = smart_api.placeOrder(orderparams)
-            
-            if response and 'data' in response and 'orderid' in response['data']:
-                order_id = response['data']['orderid']
+            order_id = self._extract_order_id(response)
+
+            if order_id:
                 
                 # Poll for status
                 fill_price = price
@@ -88,7 +102,7 @@ class ExecutionManager:
                     except Exception as poll_ex:
                         logger.warning(f"Polling error: {poll_ex}")
                 
-                return order_id, fill_price, status
+                return order_id, fill_price, status.upper()
             else:
                 logger.error(f"Order Placement Failed: {response}")
                 return None, 0, 'FAILED'
@@ -137,6 +151,7 @@ class ExecutionManager:
         """
         order_id, fill_price, status = self._execute_order_raw(symbol, token, side, quantity, price, product)
         
+        status = (status or '').upper()
         if status in ['COMPLETE', 'OPEN']:
             try:
                 # Extract base symbol
@@ -187,6 +202,7 @@ class ExecutionManager:
                 trade.trading_symbol, trade.instrument_token, exit_side, trade.quantity, limit_price
             )
             
+            status = (status or '').upper()
             if status == 'COMPLETE':
                 trade.exit_price = fill_price
                 trade.exit_reason = reason
